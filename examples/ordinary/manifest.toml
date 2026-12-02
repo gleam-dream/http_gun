@@ -34,4 +34,4 @@ gleam_stdlib = { version = ">= 0.71.0 and < 2.0.0" }
 gleam_time = { version = ">= 1.11.0 and < 2.0.0" }
 gun = { version = "== 2.6.0" }
 http_gun = { path = "../http_gun" }
-sinal = { version = ">= 0.2.0 and < 0.3.0" }
+sinal = { version = ">= 0.2.0 and < 0.4.0" }
