@@ -37,5 +37,5 @@ gleam_time = { version = ">= 1.11.0 and < 2.0.0" }
 gleeunit = { version = ">= 1.0.0 and < 2.0.0" }
 gun = { version = ">= 2.6.0 and < 2.7.0" }
 simplifile = { version = ">= 2.7.0 and < 3.0.0" }
-sinal = { version = ">= 0.2.0 and < 0.3.0" }
+sinal = { version = ">= 0.2.0 and < 0.4.0" }
 youid = { version = ">= 1.6.0 and < 2.0.0" }

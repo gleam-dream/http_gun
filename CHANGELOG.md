@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1 - 2026-12-02
+
+### Changed
+
+- HTTP Gun accepts `sinal >= 0.2.0 and < 0.4.0`, so an application can use
+  it beside Sinal 0.3.
+
 ## 0.4.0 - 2026-11-26
 
 > [!WARNING]

@@ -50,7 +50,7 @@ with tempfile.TemporaryDirectory(prefix="http-gun-gate-") as directory:
         if selection == "latest":
             with (evidence / "dependency-update.log").open("w") as log:
                 subprocess.run(
-                    ["gleam", "update", "gun", "cowlib"],
+                    ["gleam", "update", "gun", "cowlib", "sinal"],
                     cwd=package,
                     env=env,
                     stdout=log,
