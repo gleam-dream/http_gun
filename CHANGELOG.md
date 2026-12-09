@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.4.2 - 2026-12-09
+
+### Added
+
+- `redaction.keeping_request_body_fields(names)` keeps the named fields of
+  JSON request bodies out of redaction, so a recording or a playback match
+  holds their values. It is client-wide and applies at any depth. Form
+  bodies, query parameters, headers and responses keep full redaction; a
+  kept key written with a JSON escape, and credentials nested inside a kept
+  value, are still replaced. A cassette recorded without the option is
+  refused by a client that keeps a field, even for an identical request;
+  record it again. See ADR 0027.
+- `testing.exchange_under(redaction, request, reply)` stores a scripted
+  request under a given redaction, so a script can expect a kept field's
+  value. `testing.exchange` still stores under `redaction.default()`.
+
 ## 0.4.1 - 2026-12-02
 
 ### Changed
