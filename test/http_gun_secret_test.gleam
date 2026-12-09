@@ -154,6 +154,39 @@ pub fn scripted_exchange_drops_credential_headers_test() {
   http_gun.stop(client)
 }
 
+fn tool_call(source: String) -> request.Request(BitArray) {
+  let assert Ok(req) = request.to("http://offline.invalid/call?key=secret-key")
+  req
+  |> request.set_header("content-type", "application/json")
+  |> request.set_header("authorization", "secret-authorization")
+  |> request.set_body(<<"{\"code\":\"":utf8, source:utf8, "\"}":utf8>>)
+}
+
+pub fn a_script_under_a_keeping_redaction_expects_the_kept_field_test() {
+  let keeping =
+    redaction.default() |> redaction.keeping_request_body_fields(["code"])
+  let reply =
+    testing.Respond(response.Response(200, [], [<<1>>]), testing.Finished([]))
+  let exchange = testing.exchange_under(keeping, tool_call("print(1)"), reply)
+  // The kept field is stored as written; credentials are still removed.
+  let stored = testing.request(exchange)
+  stored.body |> should.equal(<<"{\"code\":\"print(1)\"}":utf8>>)
+  stored.query |> should.equal(Some("key=REDACTED"))
+  string.contains(string.inspect(exchange), "secret-authorization")
+  |> should.be_false
+  let client = config.default() |> config.with_redaction(keeping)
+  let assert Ok(playback) = testing.playback(testing.script([exchange]), client)
+  let assert Ok(_) = http_gun.send(playback, tool_call("print(1)"))
+  http_gun.stop(playback)
+  let assert Ok(playback) = testing.playback(testing.script([exchange]), client)
+  let assert Error(refused) = http_gun.send(playback, tool_call("print(2)"))
+  let assert error.PlaybackMismatch(0) = error.reason(refused)
+  http_gun.stop(playback)
+  // `exchange` keeps the default, so the same script cannot expect it.
+  testing.request(testing.exchange(tool_call("print(1)"), reply)).body
+  |> should.equal(<<"{\"code\":\"REDACTED\"}":utf8>>)
+}
+
 pub fn redaction_headers_drops_a_configured_header_list_test() {
   let headers = [
     #("Authorization", "a"),
@@ -456,4 +489,92 @@ pub fn default_redaction_redacts_values_of_escaped_json_keys_test() {
   |> should.equal(<<
     "{\"\\u0070assword\":\"REDACTED\",\"access\\u005ftoken\":\"REDACTED\",\"na\\u006de\":\"REDACTED\",\"plain\":\"kept\"}":utf8,
   >>)
+}
+
+pub fn keeping_request_body_fields_keeps_json_fields_test() {
+  let json =
+    with_type("application/json", <<
+      "{\"Code\":\"j1\",\"clientSecret\":\"j2\",\"password\":\"j3\"}":utf8,
+    >>)
+  // Names compare without case and ignoring `-` and `_`; repeated calls add.
+  let keeping =
+    redaction.default()
+    |> redaction.keeping_request_body_fields(["code"])
+    |> redaction.keeping_request_body_fields(["CLIENT_SECRET"])
+  redaction.request(keeping, json).body
+  |> should.equal(<<
+    "{\"Code\":\"j1\",\"clientSecret\":\"j2\",\"password\":\"REDACTED\"}":utf8,
+  >>)
+  // Applying it twice changes nothing more, so playback keys stay stable.
+  let once = redaction.request(keeping, json)
+  redaction.request(keeping, once) |> should.equal(once)
+
+  // Keeping a name the redaction does not list changes nothing.
+  let unlisted =
+    redaction.default() |> redaction.keeping_request_body_fields(["tool"])
+  redaction.request(unlisted, json)
+  |> should.equal(redaction.request(redaction.default(), json))
+}
+
+// An OAuth authorization `code` travels in a form body, so form bodies keep
+// the full redaction, percent-encoded names included.
+pub fn keeping_request_body_fields_never_keeps_form_fields_test() {
+  let form =
+    with_type("application/x-www-form-urlencoded", <<
+      "grant_type=authorization_code&code=f1;client-secret=f2&%63ode=f3":utf8,
+    >>)
+  let keeping =
+    redaction.default()
+    |> redaction.keeping_request_body_fields(["code", "client_secret"])
+  redaction.request(keeping, form).body
+  |> should.equal(<<
+    "grant_type=authorization_code&code=REDACTED;client-secret=REDACTED&%63ode=REDACTED":utf8,
+  >>)
+  redaction.request(keeping, form)
+  |> should.equal(redaction.request(redaction.default(), form))
+}
+
+// Keeping a field keeps its value's bytes, not the credentials inside it.
+pub fn keeping_request_body_fields_redacts_credentials_nested_in_a_kept_value_test() {
+  let json =
+    with_type("application/json", <<
+      "{\"code\":{\"source\":\"print(1)\",\"token\":\"t1\",\"args\":[{\"password\":\"p1\"}]}}":utf8,
+    >>)
+  let keeping =
+    redaction.default() |> redaction.keeping_request_body_fields(["code"])
+  redaction.request(keeping, json).body
+  |> should.equal(<<
+    "{\"code\":{\"source\":\"print(1)\",\"token\":\"REDACTED\",\"args\":[{\"password\":\"REDACTED\"}]}}":utf8,
+  >>)
+}
+
+// A JSON key with an escape is not decoded, so a kept name written with an
+// escape is still replaced.
+pub fn keeping_request_body_fields_redacts_an_escaped_kept_name_test() {
+  let json =
+    with_type("application/json", <<
+      "{\"\\u0063ode\":\"e1\",\"code\":\"k1\"}":utf8,
+    >>)
+  let keeping =
+    redaction.default() |> redaction.keeping_request_body_fields(["code"])
+  redaction.request(keeping, json).body
+  |> should.equal(<<
+    "{\"\\u0063ode\":\"REDACTED\",\"code\":\"k1\"}":utf8,
+  >>)
+}
+
+pub fn keeping_request_body_fields_never_keeps_the_query_or_headers_test() {
+  let assert Ok(req) = request.to("https://example.com/?code=q1&key=q2")
+  let req =
+    req
+    |> request.set_header("content-type", "application/json")
+    |> request.set_header("authorization", "Bearer secret-bearer")
+    |> request.set_body(<<"{\"code\":\"kept\"}":utf8>>)
+  let keeping =
+    redaction.default()
+    |> redaction.keeping_request_body_fields(["code", "authorization", "key"])
+  let redacted = redaction.request(keeping, req)
+  redacted.body |> should.equal(<<"{\"code\":\"kept\"}":utf8>>)
+  redacted.query |> should.equal(Some("code=REDACTED&key=REDACTED"))
+  list.key_find(redacted.headers, "authorization") |> should.equal(Error(Nil))
 }

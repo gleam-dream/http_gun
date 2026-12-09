@@ -814,3 +814,65 @@ pub fn repeating_script_answers_past_its_end_test() {
   error.reason(exhausted) |> should.equal(error.PlaybackExhausted)
   http_gun.stop(empty)
 }
+
+// `cassette.redact` stores what a recording under a keeping redaction would:
+// the kept JSON field survives, a form field of that name does not, and
+// `request_fields_only` still leaves the answer as received. Cleaning with
+// the default replaces the kept field, so a cassette can be shared without
+// it.
+pub fn redact_with_kept_request_body_fields_test() {
+  let assert Ok(base) = request.to("http://offline.invalid/run?code=q1")
+  let json_request =
+    base
+    |> request.set_header("content-type", "application/json")
+    |> request.set_body(<<"{\"code\":\"print(1)\",\"token\":\"t1\"}":utf8>>)
+  let form_request =
+    base
+    |> request.set_header("content-type", "application/x-www-form-urlencoded")
+    |> request.set_body(<<"code=c1&state=s1":utf8>>)
+  let answer =
+    respond(
+      200,
+      [#("content-type", "application/json")],
+      [
+        <<"{\"code\":\"a1\"}":utf8>>,
+      ],
+      [],
+    )
+  let keeping =
+    redaction.default()
+    |> redaction.request_fields_only
+    |> redaction.keeping_request_body_fields(["code"])
+  let script =
+    testing.script([
+      testing.exchange_under(keeping, json_request, answer),
+      testing.exchange_under(keeping, form_request, answer),
+    ])
+  let assert [json, form] = testing.exchanges(cassette.redact(script, keeping))
+  testing.request(json).body
+  |> should.equal(<<"{\"code\":\"print(1)\",\"token\":\"REDACTED\"}":utf8>>)
+  testing.request(json).query |> should.equal(Some("code=REDACTED"))
+  testing.request(form).body
+  |> should.equal(<<"code=REDACTED&state=s1":utf8>>)
+  testing.reply(json) |> should.equal(answer)
+  // Applying it again changes nothing.
+  testing.exchanges(cassette.redact(cassette.redact(script, keeping), keeping))
+  |> should.equal([json, form])
+
+  // Cleaning with the default replaces the kept field and the answer's.
+  let assert [shared, _] =
+    testing.exchanges(cassette.redact(script, redaction.default()))
+  testing.request(shared).body
+  |> should.equal(<<"{\"code\":\"REDACTED\",\"token\":\"REDACTED\"}":utf8>>)
+  testing.reply(shared)
+  |> should.equal(
+    respond(
+      200,
+      [#("content-type", "application/json")],
+      [
+        <<"{\"code\":\"REDACTED\"}":utf8>>,
+      ],
+      [],
+    ),
+  )
+}

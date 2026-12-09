@@ -33,6 +33,7 @@ pub fn main() -> Nil {
   redacted_cassette()
   masked_requests()
   exact_answers()
+  kept_tool_arguments()
 }
 
 // A script answers requests in order; playback never opens a connection.
@@ -253,5 +254,42 @@ fn exact_answers() -> Nil {
     testing.exchanges(cassette.redact(script, redaction.default()))
   let assert testing.Respond(reply, _) = testing.reply(scrubbed)
   let assert [<<"{\"error\":{\"code\":\"REDACTED\"}}":utf8>>] = reply.body
+  Nil
+}
+
+// A request that uses a credential name for its own data, such as a tool
+// argument called `code`, can keep that field in request bodies, so playback
+// compares it exactly. The query, the headers and every answer are redacted
+// as before; whoever keeps a field keeps secrets out of it.
+fn kept_tool_arguments() -> Nil {
+  let assert Ok(req) = request.to("https://api.example.test/run?key=k-1")
+  let req =
+    req
+    |> request.set_header("content-type", "application/json")
+    |> request.set_body(<<"{\"code\":\"print(1)\",\"token\":\"t-1\"}":utf8>>)
+  let policy =
+    redaction.default() |> redaction.keeping_request_body_fields(["code"])
+  let stored = redaction.request(policy, req)
+  let assert <<"{\"code\":\"print(1)\",\"token\":\"REDACTED\"}":utf8>> =
+    stored.body
+  let assert Some("key=REDACTED") = stored.query
+  // A hand-built script expects the kept field when it is stored under the
+  // playback client's redaction.
+  let exchange =
+    testing.exchange_under(
+      policy,
+      req,
+      testing.Respond(
+        response.new(200) |> response.set_body([]),
+        testing.Finished([]),
+      ),
+    )
+  let assert Ok(client) =
+    testing.playback(
+      testing.script([exchange]),
+      config.default() |> config.with_redaction(policy),
+    )
+  let assert Ok(_) = http_gun.send(client, req)
+  http_gun.stop(client)
   Nil
 }

@@ -32,8 +32,15 @@
 ////
 //// `exchange` applies `redaction.default()` to the request it stores: it
 //// drops the credential headers and replaces credential query parameters
-//// and form or JSON body fields, so a script never holds a caller's
-//// credentials.
+//// and form or JSON body fields, so a script never holds a credential
+//// under one of the default names. A secret under another name, such as a
+//// custom header, stays unless the redaction is told about it.
+//// A playback client that keeps a JSON request-body field with
+//// `redaction.keeping_request_body_fields` refuses every request carrying
+//// that field when the script was built with `exchange`, even an identical
+//// one: the script holds `REDACTED` and the incoming request keeps its
+//// value. `exchange_under` stores the request under another redaction: pass
+//// the playback client's redaction so the script expects the kept field.
 
 import gleam/http/request.{type Request}
 import gleam/http/response.{type Response}
@@ -75,25 +82,41 @@ pub type Ending {
   Abandoned
 }
 
-/// Pair an expected request with its reply.
+/// Pair an expected request with its reply. The request is stored under
+/// `redaction.default()`, so a script never holds a credential under one of
+/// the default names; use `exchange_under` with a wider redaction for others.
+/// A playback client that keeps a field with
+/// `redaction.keeping_request_body_fields` therefore refuses every request
+/// carrying that field, even one identical to this request; build such a
+/// script with `exchange_under`.
 pub fn exchange(request: Request(BitArray), reply: Reply) -> Exchange {
-  internal.Exchange(
-    redaction.request(redaction.default(), request),
-    case reply {
-      Reject(failure) -> internal.Reject(failure)
-      Respond(response, ending) ->
-        internal.Respond(
-          response.status,
-          response.headers,
-          response.body,
-          case ending {
-            Finished(trailers) -> internal.Finished(trailers)
-            Aborted(failure) -> internal.Aborted(failure)
-            Abandoned -> internal.Abandoned
-          },
-        )
-    },
-  )
+  exchange_under(redaction.default(), request, reply)
+}
+
+/// Pair an expected request with its reply, storing the request under
+/// `redaction` instead of the default. Pass the redaction the playback
+/// client uses, so a script can expect a field that client keeps with
+/// `redaction.keeping_request_body_fields`. Whatever that redaction keeps,
+/// the script holds as written.
+pub fn exchange_under(
+  redaction: Redaction,
+  request: Request(BitArray),
+  reply: Reply,
+) -> Exchange {
+  internal.Exchange(redaction.request(redaction, request), case reply {
+    Reject(failure) -> internal.Reject(failure)
+    Respond(response, ending) ->
+      internal.Respond(
+        response.status,
+        response.headers,
+        response.body,
+        case ending {
+          Finished(trailers) -> internal.Finished(trailers)
+          Aborted(failure) -> internal.Aborted(failure)
+          Abandoned -> internal.Abandoned
+        },
+      )
+  })
 }
 
 /// The expected request of an exchange, as stored.

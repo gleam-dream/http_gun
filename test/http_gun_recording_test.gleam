@@ -1238,3 +1238,72 @@ pub fn request_fields_only_keeps_recorded_chunks_test() {
   )
   |> should.equal([<<"{\"fault\":{\"code\":429}}\n":utf8>>])
 }
+
+// A redaction that keeps a named request-body field stores that field's
+// value, still removes the query credential and the credential headers, and
+// still replaces the field in the answer. Playback then compares the kept
+// field exactly.
+pub fn keeping_request_body_fields_stores_and_compares_the_field_test() {
+  let port =
+    serve(<<
+      "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 23\r\n\r\n{\"code\":7,\"ok\":true}\n\n\n":utf8,
+    >>)
+  let policy =
+    redaction.default() |> redaction.keeping_request_body_fields(["code"])
+  let settings = local_config() |> config.with_redaction(policy)
+  let assert Ok(req) =
+    request.to(
+      "http://localhost:" <> int.to_string(port) <> "/run?key=k-1&code=c-1",
+    )
+  let call = fn(code: String) {
+    req
+    |> request.set_method(http.Post)
+    |> request.set_header("content-type", "application/json")
+    |> request.set_header("authorization", "Bearer secret-bearer")
+    |> request.set_header("x-api-key", "secret-api-key")
+    |> request.set_body(bit_array.from_string(
+      "{\"tool\":\"run\",\"code\":\"" <> code <> "\",\"token\":\"t-1\"}",
+    ))
+  }
+  let destination = path()
+  let assert Ok(recorded) =
+    cassette.record(settings, destination, cassette.options())
+  let assert Ok(_) = http_gun.send(recorded.client, call("print(1)"))
+  let assert Ok(_) =
+    cassette.finish(recorded.recording, duration.milliseconds(1000))
+  http_gun.stop(recorded.client)
+
+  let assert Ok(tape) = cassette.load(destination, 100_000)
+  remove(destination)
+  let assert [stored] = testing.exchanges(tape)
+  let stored_request = testing.request(stored)
+  stored_request.body
+  |> should.equal(<<
+    "{\"tool\":\"run\",\"code\":\"print(1)\",\"token\":\"REDACTED\"}":utf8,
+  >>)
+  // The query keeps its redaction, `code` included.
+  stored_request.query |> should.equal(Some("key=REDACTED&code=REDACTED"))
+  list.key_find(stored_request.headers, "authorization")
+  |> should.equal(Error(Nil))
+  list.key_find(stored_request.headers, "x-api-key")
+  |> should.equal(Error(Nil))
+  // The answer is still redacted under `default()`.
+  let assert testing.Respond(stored_response, _) = testing.reply(stored)
+  bit_array.concat(stored_response.body)
+  |> should.equal(<<"{\"code\":\"REDACTED\",\"ok\":true}\n\n\n":utf8>>)
+
+  // Without the opt-in the field is replaced.
+  redaction.request(redaction.default(), call("print(1)")).body
+  |> should.equal(<<
+    "{\"tool\":\"run\",\"code\":\"REDACTED\",\"token\":\"REDACTED\"}":utf8,
+  >>)
+
+  // Playback compares the kept field exactly: another value is refused, the
+  // recorded one is answered.
+  let assert Ok(client) = testing.playback(tape, settings)
+  let assert Error(refused) = http_gun.send(client, call("print(2)"))
+  error.reason(refused) |> should.equal(error.PlaybackMismatch(0))
+  let assert Ok(replayed) = http_gun.send(client, call("print(1)"))
+  replayed.response.status |> should.equal(200)
+  http_gun.stop(client)
+}

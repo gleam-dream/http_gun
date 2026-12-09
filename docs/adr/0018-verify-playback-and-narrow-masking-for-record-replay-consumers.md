@@ -5,6 +5,12 @@
 Date: 2026-11-17
 Status: Accepted
 
+> Note: the fourth "Rationale and alternatives" bullet rejects narrowing the
+> default credential list for response bodies. [ADR 0027](0027-keep-named-fields-in-request-bodies-on-request.md)
+> does not supersede it: it decides a different scope, letting a caller keep
+> named fields in JSON request bodies. Response bodies keep this record's
+> rule.
+
 ## Decision
 
 - A playback session keeps what it refused and the exchanges it has not
