@@ -34,9 +34,12 @@
 //// drops the credential headers and replaces credential query parameters
 //// and form or JSON body fields, so a script never holds a caller's
 //// credentials.
-//// `exchange_under` stores it under another redaction: pass the playback
-//// client's redaction when a script must expect a field that redaction
-//// keeps with `redaction.keeping_request_body_fields`.
+//// A playback client that keeps a JSON request-body field with
+//// `redaction.keeping_request_body_fields` refuses every request carrying
+//// that field when the script was built with `exchange`, even an identical
+//// one: the script holds `REDACTED` and the incoming request keeps its
+//// value. `exchange_under` stores the request under another redaction: pass
+//// the playback client's redaction so the script expects the kept field.
 
 import gleam/http/request.{type Request}
 import gleam/http/response.{type Response}
@@ -80,6 +83,10 @@ pub type Ending {
 
 /// Pair an expected request with its reply. The request is stored under
 /// `redaction.default()`, so a script never holds a caller's credentials.
+/// A playback client that keeps a field with
+/// `redaction.keeping_request_body_fields` therefore refuses every request
+/// carrying that field, even one identical to this request; build such a
+/// script with `exchange_under`.
 pub fn exchange(request: Request(BitArray), reply: Reply) -> Exchange {
   exchange_under(redaction.default(), request, reply)
 }

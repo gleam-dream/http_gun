@@ -196,8 +196,8 @@ flowchart LR
   and fields, and bodies of other content types, are still stored. Add
   redaction for application secrets and inspect fixtures before sharing them.
   `redaction.request_fields_only` and `redaction.keeping_request_body_fields`
-  store more (answers as received; named fields of request bodies), and the
-  caller then owns keeping secrets out of what they keep.
+  store more (answers as received; named fields of JSON request bodies), and
+  the caller then owns keeping secrets out of what they keep.
   Cassette files are created with mode `0600`. Publication is atomic, but
   crash durability is not promised.
 - Cassettes use schema 3: laid out over many lines, with a text body containing a

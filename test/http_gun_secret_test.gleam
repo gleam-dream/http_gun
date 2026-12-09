@@ -491,14 +491,10 @@ pub fn default_redaction_redacts_values_of_escaped_json_keys_test() {
   >>)
 }
 
-pub fn keeping_request_body_fields_keeps_form_and_json_fields_test() {
+pub fn keeping_request_body_fields_keeps_json_fields_test() {
   let json =
     with_type("application/json", <<
       "{\"Code\":\"j1\",\"clientSecret\":\"j2\",\"password\":\"j3\"}":utf8,
-    >>)
-  let form =
-    with_type("application/x-www-form-urlencoded", <<
-      "CODE=f1&client-secret=f2;password=f3":utf8,
     >>)
   // Names compare without case and ignoring `-` and `_`; repeated calls add.
   let keeping =
@@ -509,8 +505,6 @@ pub fn keeping_request_body_fields_keeps_form_and_json_fields_test() {
   |> should.equal(<<
     "{\"Code\":\"j1\",\"clientSecret\":\"j2\",\"password\":\"REDACTED\"}":utf8,
   >>)
-  redaction.request(keeping, form).body
-  |> should.equal(<<"CODE=f1&client-secret=f2;password=REDACTED":utf8>>)
   // Applying it twice changes nothing more, so playback keys stay stable.
   let once = redaction.request(keeping, json)
   redaction.request(keeping, once) |> should.equal(once)
@@ -520,8 +514,53 @@ pub fn keeping_request_body_fields_keeps_form_and_json_fields_test() {
     redaction.default() |> redaction.keeping_request_body_fields(["tool"])
   redaction.request(unlisted, json)
   |> should.equal(redaction.request(redaction.default(), json))
-  redaction.request(unlisted, form)
+}
+
+// An OAuth authorization `code` travels in a form body, so form bodies keep
+// the full redaction, percent-encoded names included.
+pub fn keeping_request_body_fields_never_keeps_form_fields_test() {
+  let form =
+    with_type("application/x-www-form-urlencoded", <<
+      "grant_type=authorization_code&code=f1;client-secret=f2&%63ode=f3":utf8,
+    >>)
+  let keeping =
+    redaction.default()
+    |> redaction.keeping_request_body_fields(["code", "client_secret"])
+  redaction.request(keeping, form).body
+  |> should.equal(<<
+    "grant_type=authorization_code&code=REDACTED;client-secret=REDACTED&%63ode=REDACTED":utf8,
+  >>)
+  redaction.request(keeping, form)
   |> should.equal(redaction.request(redaction.default(), form))
+}
+
+// Keeping a field keeps its value's bytes, not the credentials inside it.
+pub fn keeping_request_body_fields_redacts_credentials_nested_in_a_kept_value_test() {
+  let json =
+    with_type("application/json", <<
+      "{\"code\":{\"source\":\"print(1)\",\"token\":\"t1\",\"args\":[{\"password\":\"p1\"}]}}":utf8,
+    >>)
+  let keeping =
+    redaction.default() |> redaction.keeping_request_body_fields(["code"])
+  redaction.request(keeping, json).body
+  |> should.equal(<<
+    "{\"code\":{\"source\":\"print(1)\",\"token\":\"REDACTED\",\"args\":[{\"password\":\"REDACTED\"}]}}":utf8,
+  >>)
+}
+
+// A JSON key with an escape is not decoded, so a kept name written with an
+// escape is still replaced.
+pub fn keeping_request_body_fields_redacts_an_escaped_kept_name_test() {
+  let json =
+    with_type("application/json", <<
+      "{\"\\u0063ode\":\"e1\",\"code\":\"k1\"}":utf8,
+    >>)
+  let keeping =
+    redaction.default() |> redaction.keeping_request_body_fields(["code"])
+  redaction.request(keeping, json).body
+  |> should.equal(<<
+    "{\"\\u0063ode\":\"REDACTED\",\"code\":\"k1\"}":utf8,
+  >>)
 }
 
 pub fn keeping_request_body_fields_never_keeps_the_query_or_headers_test() {

@@ -19,11 +19,13 @@
 ////
 //// `request_fields_only` limits the last two to request bodies, so response
 //// bodies are stored as received apart from the body function.
-//// `keeping_request_body_fields` keeps the named fields in form and JSON
-//// request bodies, even listed ones, for a request that uses a credential
-//// name for its own data; the query, headers and response bodies are
-//// redacted as before. These are the two calls that store more: the caller
-//// then owns keeping secrets out of what they keep.
+//// `keeping_request_body_fields` keeps the named object keys, at any depth,
+//// in JSON request bodies, even listed ones, for a request that uses a
+//// credential name for its own data, such as an LLM tool argument. Form
+//// bodies, which carry credentials such as an OAuth authorization `code`,
+//// the query, headers and response bodies are redacted as before. These are
+//// the two calls that store more: the caller then owns keeping secrets out
+//// of what they keep.
 ////
 //// Names are compared without case and ignoring `-` and `_`, so `api_key`
 //// also selects `API-KEY`, `apiKey` and `ApiKey`. Escapes in a JSON key are
@@ -76,8 +78,8 @@ import gleam/uri
 /// What to remove from stored exchanges. The `default()` credentials are
 /// always removed; the functions below only add to the lists, except
 /// `request_fields_only`, which stops replacing fields in response bodies,
-/// and `keeping_request_body_fields`, which keeps named fields in request
-/// bodies.
+/// and `keeping_request_body_fields`, which keeps named fields in JSON
+/// request bodies.
 pub opaque type Redaction {
   Redaction(
     headers: List(String),
@@ -268,14 +270,22 @@ pub fn request_fields_only(redaction: Redaction) -> Redaction {
   Redaction(..redaction, response_fields: False)
 }
 
-/// Keep the value of these fields in form and JSON request bodies, compared
-/// as `with_query_parameters` compares names, even when the credential list
-/// names them, whichever call added them. Use it when your own request uses
-/// a credential name for data that must replay exactly, such as a tool
-/// argument called `code`. Query parameters, headers and response bodies are
-/// redacted as before, so a credential header is never kept, and a name the
-/// redaction does not list changes nothing. Playback applies the same
-/// redaction to both sides, so a kept field is compared exactly. With
+/// Keep the value of these object keys, at any depth, in JSON request
+/// bodies, compared as `with_query_parameters` compares names, even when the
+/// credential list names them, whichever call added them. Use it when your
+/// own request uses a credential name for data that must replay exactly,
+/// such as an LLM tool argument called `code`. The names apply to every
+/// request the client records or compares, not to one request. Form bodies
+/// keep the full redaction, percent-encoded names included, because they
+/// carry credentials such as an OAuth authorization `code`. Query
+/// parameters, headers and response bodies are redacted as before, so a
+/// credential header is never kept, and a name the redaction does not list
+/// changes nothing. A kept key written with a JSON escape is still replaced,
+/// and credential keys inside a kept value are still replaced. Playback
+/// applies the same redaction to both sides, so a kept field is compared
+/// exactly; a script built with `testing.exchange` stores the field as
+/// `REDACTED`, so a client that keeps it refuses every request carrying it,
+/// and `testing.exchange_under` builds a script that expects it. With
 /// `request_fields_only`, it is the second call that stores more: you then
 /// own keeping secrets out of the fields you name. Repeated calls add names,
 /// and it cannot be undone.
@@ -329,8 +339,9 @@ pub fn headers(
 
 /// Apply the redaction to a request: keep only the allowed request headers,
 /// if any are named, remove headers, replace query values,
-/// rewrite the body for its `content-type`, as `body_for` does, then apply the
-/// request-body rewrite, if any.
+/// rewrite the body for its `content-type` as `body_for` does, except that a
+/// JSON body keeps the fields named with `keeping_request_body_fields`, then
+/// apply the request-body rewrite, if any.
 pub fn request(
   redaction: Redaction,
   req: Request(BitArray),
@@ -362,17 +373,22 @@ pub fn body_for(
   body(redaction, fields(redaction.names, content_kind(headers), bytes))
 }
 
-/// `body_for` for a request body: the kept request-body fields are left.
+/// `body_for` for a request body: a JSON body leaves the kept request-body
+/// fields; a form body keeps the whole credential list.
 fn request_body_for(
   redaction: Redaction,
   headers: List(#(String, String)),
   bytes: BitArray,
 ) -> BitArray {
-  let names =
-    list.filter(redaction.names, fn(name) {
-      !list.contains(redaction.kept_request_fields, name)
-    })
-  body(redaction, fields(names, content_kind(headers), bytes))
+  let kind = content_kind(headers)
+  let names = case kind {
+    Json ->
+      list.filter(redaction.names, fn(name) {
+        !list.contains(redaction.kept_request_fields, name)
+      })
+    Form | Opaque -> redaction.names
+  }
+  body(redaction, fields(names, kind, bytes))
 }
 
 /// Whether `body_for` can change a body with these headers: a body function
