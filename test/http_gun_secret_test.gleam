@@ -457,3 +457,52 @@ pub fn default_redaction_redacts_values_of_escaped_json_keys_test() {
     "{\"\\u0070assword\":\"REDACTED\",\"access\\u005ftoken\":\"REDACTED\",\"na\\u006de\":\"REDACTED\",\"plain\":\"kept\"}":utf8,
   >>)
 }
+
+pub fn keeping_request_body_fields_keeps_form_and_json_fields_test() {
+  let json =
+    with_type("application/json", <<
+      "{\"Code\":\"j1\",\"clientSecret\":\"j2\",\"password\":\"j3\"}":utf8,
+    >>)
+  let form =
+    with_type("application/x-www-form-urlencoded", <<
+      "CODE=f1&client-secret=f2;password=f3":utf8,
+    >>)
+  // Names compare without case and ignoring `-` and `_`; repeated calls add.
+  let keeping =
+    redaction.default()
+    |> redaction.keeping_request_body_fields(["code"])
+    |> redaction.keeping_request_body_fields(["CLIENT_SECRET"])
+  redaction.request(keeping, json).body
+  |> should.equal(<<
+    "{\"Code\":\"j1\",\"clientSecret\":\"j2\",\"password\":\"REDACTED\"}":utf8,
+  >>)
+  redaction.request(keeping, form).body
+  |> should.equal(<<"CODE=f1&client-secret=f2;password=REDACTED":utf8>>)
+  // Applying it twice changes nothing more, so playback keys stay stable.
+  let once = redaction.request(keeping, json)
+  redaction.request(keeping, once) |> should.equal(once)
+
+  // Keeping a name the redaction does not list changes nothing.
+  let unlisted =
+    redaction.default() |> redaction.keeping_request_body_fields(["tool"])
+  redaction.request(unlisted, json)
+  |> should.equal(redaction.request(redaction.default(), json))
+  redaction.request(unlisted, form)
+  |> should.equal(redaction.request(redaction.default(), form))
+}
+
+pub fn keeping_request_body_fields_never_keeps_the_query_or_headers_test() {
+  let assert Ok(req) = request.to("https://example.com/?code=q1&key=q2")
+  let req =
+    req
+    |> request.set_header("content-type", "application/json")
+    |> request.set_header("authorization", "Bearer secret-bearer")
+    |> request.set_body(<<"{\"code\":\"kept\"}":utf8>>)
+  let keeping =
+    redaction.default()
+    |> redaction.keeping_request_body_fields(["code", "authorization", "key"])
+  let redacted = redaction.request(keeping, req)
+  redacted.body |> should.equal(<<"{\"code\":\"kept\"}":utf8>>)
+  redacted.query |> should.equal(Some("code=REDACTED&key=REDACTED"))
+  list.key_find(redacted.headers, "authorization") |> should.equal(Error(Nil))
+}

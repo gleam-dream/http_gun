@@ -34,6 +34,9 @@
 //// drops the credential headers and replaces credential query parameters
 //// and form or JSON body fields, so a script never holds a caller's
 //// credentials.
+//// It ignores `redaction.keeping_request_body_fields`, so a hand-built
+//// script cannot expect a kept field's value; record or parse a cassette
+//// for that.
 
 import gleam/http/request.{type Request}
 import gleam/http/response.{type Response}

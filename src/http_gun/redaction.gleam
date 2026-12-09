@@ -19,6 +19,11 @@
 ////
 //// `request_fields_only` limits the last two to request bodies, so response
 //// bodies are stored as received apart from the body function.
+//// `keeping_request_body_fields` keeps the named fields in form and JSON
+//// request bodies, even listed ones, for a request that uses a credential
+//// name for its own data; the query, headers and response bodies are
+//// redacted as before. These are the two calls that store more: the caller
+//// then owns keeping secrets out of what they keep.
 ////
 //// Names are compared without case and ignoring `-` and `_`, so `api_key`
 //// also selects `API-KEY`, `apiKey` and `ApiKey`. Escapes in a JSON key are
@@ -70,7 +75,9 @@ import gleam/uri
 
 /// What to remove from stored exchanges. The `default()` credentials are
 /// always removed; the functions below only add to the lists, except
-/// `request_fields_only`, which stops replacing fields in response bodies.
+/// `request_fields_only`, which stops replacing fields in response bodies,
+/// and `keeping_request_body_fields`, which keeps named fields in request
+/// bodies.
 pub opaque type Redaction {
   Redaction(
     headers: List(String),
@@ -82,6 +89,8 @@ pub opaque type Redaction {
     kept_request_headers: Option(List(String)),
     /// Whether credential fields are replaced in response bodies too.
     response_fields: Bool,
+    /// Normalised names whose fields request bodies keep.
+    kept_request_fields: List(String),
   )
 }
 
@@ -149,6 +158,7 @@ pub fn default() -> Redaction {
     request_body: None,
     kept_request_headers: None,
     response_fields: True,
+    kept_request_fields: [],
   )
 }
 
@@ -251,10 +261,32 @@ pub fn keeping_request_headers(
 /// function, a response body keeps its received chunks. Use it when a
 /// recorded answer must replay exactly, for example a JSON error body with a
 /// `code` field; you then own keeping secrets, such as an OAuth token answer,
-/// out of your cassettes. It is the one call that stores more, it cannot be
-/// undone, and calling it again changes nothing.
+/// out of your cassettes. With `keeping_request_body_fields`, it is one of
+/// the two calls that store more; it cannot be undone, and calling it again
+/// changes nothing.
 pub fn request_fields_only(redaction: Redaction) -> Redaction {
   Redaction(..redaction, response_fields: False)
+}
+
+/// Keep the value of these fields in form and JSON request bodies, compared
+/// as `with_query_parameters` compares names, even when the credential list
+/// names them, whichever call added them. Use it when your own request uses
+/// a credential name for data that must replay exactly, such as a tool
+/// argument called `code`. Query parameters, headers and response bodies are
+/// redacted as before, so a credential header is never kept, and a name the
+/// redaction does not list changes nothing. Playback applies the same
+/// redaction to both sides, so a kept field is compared exactly. With
+/// `request_fields_only`, it is the second call that stores more: you then
+/// own keeping secrets out of the fields you name. Repeated calls add names,
+/// and it cannot be undone.
+pub fn keeping_request_body_fields(
+  redaction: Redaction,
+  names: List(String),
+) -> Redaction {
+  Redaction(
+    ..redaction,
+    kept_request_fields: add_names(redaction.kept_request_fields, names),
+  )
 }
 
 /// Rewrite a response body as a recording stores it: credential fields, if
@@ -308,23 +340,39 @@ pub fn request(
     headers: headers(redaction, request_headers(redaction, req.headers)),
     query: option.map(req.query, query(redaction, _)),
     body: case redaction.request_body {
-      Some(rewrite) -> rewrite(body_for(redaction, req.headers, req.body))
-      None -> body_for(redaction, req.headers, req.body)
+      Some(rewrite) ->
+        rewrite(request_body_for(redaction, req.headers, req.body))
+      None -> request_body_for(redaction, req.headers, req.body)
     },
   )
 }
 
 /// Rewrite a request or response body with the `content-type` in `headers`:
 /// replace the credential fields of a form or JSON body, then apply the body
-/// function, if any. This ignores `request_fields_only`, so it does not
-/// predict a recorded response under that option; `cassette.redact` does.
-/// The request-body rewrite is not applied; `request` applies it.
+/// function, if any. This ignores `request_fields_only` and
+/// `keeping_request_body_fields`, so it does not predict a recorded response
+/// under the first or a recorded request under the second;
+/// `cassette.redact` and `request` do. The request-body rewrite is not
+/// applied; `request` applies it.
 pub fn body_for(
   redaction: Redaction,
   headers: List(#(String, String)),
   bytes: BitArray,
 ) -> BitArray {
-  body(redaction, fields(redaction, content_kind(headers), bytes))
+  body(redaction, fields(redaction.names, content_kind(headers), bytes))
+}
+
+/// `body_for` for a request body: the kept request-body fields are left.
+fn request_body_for(
+  redaction: Redaction,
+  headers: List(#(String, String)),
+  bytes: BitArray,
+) -> BitArray {
+  let names =
+    list.filter(redaction.names, fn(name) {
+      !list.contains(redaction.kept_request_fields, name)
+    })
+  body(redaction, fields(names, content_kind(headers), bytes))
 }
 
 /// Whether `body_for` can change a body with these headers: a body function
@@ -433,22 +481,17 @@ fn content_kind(headers: List(#(String, String))) -> ContentKind {
 
 // A form or JSON body that cannot be scanned fails closed: it may be a
 // truncated body whose secret value is cut short, so it is replaced whole.
-fn fields(
-  redaction: Redaction,
-  kind: ContentKind,
-  bytes: BitArray,
-) -> BitArray {
+fn fields(names: List(String), kind: ContentKind, bytes: BitArray) -> BitArray {
   case kind, bit_array.byte_size(bytes) > max_scanned_bytes {
     Opaque, _ -> bytes
     _, True -> bit_array.from_string(unparsable)
     Form, False ->
       case bit_array.to_string(bytes) {
-        Ok(text) ->
-          bit_array.from_string(pairs(text, redaction.names, ["&", ";"]))
+        Ok(text) -> bit_array.from_string(pairs(text, names, ["&", ";"]))
         Error(Nil) -> bit_array.from_string(unparsable)
       }
     Json, False ->
-      case json_from(bytes, redaction.names, []) {
+      case json_from(bytes, names, []) {
         Ok(parts) -> bit_array.concat(list.reverse(parts))
         Error(Nil) -> bit_array.from_string(unparsable)
       }
