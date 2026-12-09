@@ -5,6 +5,12 @@
 Date: 2026-11-17
 Status: Accepted
 
+> Note: [ADR 0027](0027-keep-named-fields-in-request-bodies-on-request.md)
+> supersedes in part the rejection of narrowing the default credential list,
+> in the fourth "Rationale and alternatives" bullet: a caller may keep named
+> fields in request bodies. The query, headers and response bodies keep that
+> rejection, and no named credential header survives.
+
 ## Decision
 
 - A playback session keeps what it refused and the exchanges it has not
