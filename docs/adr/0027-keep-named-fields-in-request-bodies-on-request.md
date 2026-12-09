@@ -28,8 +28,9 @@ Status: Accepted
 - It is the second call, after `request_fields_only`, that stores more. The
   caller then owns keeping secrets out of the fields it names.
 - `testing.exchange` keeps storing its request under `redaction.default()`,
-  so a script built from a real request never holds its credentials, and
-  `cassette.encode`, which applies no redaction, cannot write them.
+  so a script built from a real request never holds a credential under one
+  of the default names, and `cassette.encode`, which applies no redaction,
+  cannot write those.
   `testing.exchange_under(redaction, request, reply)` stores the request under
   a given redaction, so a hand-built script expects a kept field's value when
   it is given the playback client's redaction. Storing scripted requests as

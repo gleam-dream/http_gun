@@ -32,8 +32,9 @@
 ////
 //// `exchange` applies `redaction.default()` to the request it stores: it
 //// drops the credential headers and replaces credential query parameters
-//// and form or JSON body fields, so a script never holds a caller's
-//// credentials.
+//// and form or JSON body fields, so a script never holds a credential
+//// under one of the default names. A secret under another name, such as a
+//// custom header, stays unless the redaction is told about it.
 //// A playback client that keeps a JSON request-body field with
 //// `redaction.keeping_request_body_fields` refuses every request carrying
 //// that field when the script was built with `exchange`, even an identical
@@ -82,7 +83,8 @@ pub type Ending {
 }
 
 /// Pair an expected request with its reply. The request is stored under
-/// `redaction.default()`, so a script never holds a caller's credentials.
+/// `redaction.default()`, so a script never holds a credential under one of
+/// the default names; use `exchange_under` with a wider redaction for others.
 /// A playback client that keeps a field with
 /// `redaction.keeping_request_body_fields` therefore refuses every request
 /// carrying that field, even one identical to this request; build such a
