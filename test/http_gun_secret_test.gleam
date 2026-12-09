@@ -154,6 +154,39 @@ pub fn scripted_exchange_drops_credential_headers_test() {
   http_gun.stop(client)
 }
 
+fn tool_call(source: String) -> request.Request(BitArray) {
+  let assert Ok(req) = request.to("http://offline.invalid/call?key=secret-key")
+  req
+  |> request.set_header("content-type", "application/json")
+  |> request.set_header("authorization", "secret-authorization")
+  |> request.set_body(<<"{\"code\":\"":utf8, source:utf8, "\"}":utf8>>)
+}
+
+pub fn a_script_under_a_keeping_redaction_expects_the_kept_field_test() {
+  let keeping =
+    redaction.default() |> redaction.keeping_request_body_fields(["code"])
+  let reply =
+    testing.Respond(response.Response(200, [], [<<1>>]), testing.Finished([]))
+  let exchange = testing.exchange_under(keeping, tool_call("print(1)"), reply)
+  // The kept field is stored as written; credentials are still removed.
+  let stored = testing.request(exchange)
+  stored.body |> should.equal(<<"{\"code\":\"print(1)\"}":utf8>>)
+  stored.query |> should.equal(Some("key=REDACTED"))
+  string.contains(string.inspect(exchange), "secret-authorization")
+  |> should.be_false
+  let client = config.default() |> config.with_redaction(keeping)
+  let assert Ok(playback) = testing.playback(testing.script([exchange]), client)
+  let assert Ok(_) = http_gun.send(playback, tool_call("print(1)"))
+  http_gun.stop(playback)
+  let assert Ok(playback) = testing.playback(testing.script([exchange]), client)
+  let assert Error(refused) = http_gun.send(playback, tool_call("print(2)"))
+  let assert error.PlaybackMismatch(0) = error.reason(refused)
+  http_gun.stop(playback)
+  // `exchange` keeps the default, so the same script cannot expect it.
+  testing.request(testing.exchange(tool_call("print(1)"), reply)).body
+  |> should.equal(<<"{\"code\":\"REDACTED\"}":utf8>>)
+}
+
 pub fn redaction_headers_drops_a_configured_header_list_test() {
   let headers = [
     #("Authorization", "a"),

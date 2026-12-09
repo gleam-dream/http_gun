@@ -273,5 +273,23 @@ fn kept_tool_arguments() -> Nil {
   let assert <<"{\"code\":\"print(1)\",\"token\":\"REDACTED\"}":utf8>> =
     stored.body
   let assert Some("key=REDACTED") = stored.query
+  // A hand-built script expects the kept field when it is stored under the
+  // playback client's redaction.
+  let exchange =
+    testing.exchange_under(
+      policy,
+      req,
+      testing.Respond(
+        response.new(200) |> response.set_body([]),
+        testing.Finished([]),
+      ),
+    )
+  let assert Ok(client) =
+    testing.playback(
+      testing.script([exchange]),
+      config.default() |> config.with_redaction(policy),
+    )
+  let assert Ok(_) = http_gun.send(client, req)
+  http_gun.stop(client)
   Nil
 }

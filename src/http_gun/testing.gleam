@@ -34,9 +34,9 @@
 //// drops the credential headers and replaces credential query parameters
 //// and form or JSON body fields, so a script never holds a caller's
 //// credentials.
-//// It ignores `redaction.keeping_request_body_fields`, so a hand-built
-//// script cannot expect a kept field's value; record or parse a cassette
-//// for that.
+//// `exchange_under` stores it under another redaction: pass the playback
+//// client's redaction when a script must expect a field that redaction
+//// keeps with `redaction.keeping_request_body_fields`.
 
 import gleam/http/request.{type Request}
 import gleam/http/response.{type Response}
@@ -78,25 +78,36 @@ pub type Ending {
   Abandoned
 }
 
-/// Pair an expected request with its reply.
+/// Pair an expected request with its reply. The request is stored under
+/// `redaction.default()`, so a script never holds a caller's credentials.
 pub fn exchange(request: Request(BitArray), reply: Reply) -> Exchange {
-  internal.Exchange(
-    redaction.request(redaction.default(), request),
-    case reply {
-      Reject(failure) -> internal.Reject(failure)
-      Respond(response, ending) ->
-        internal.Respond(
-          response.status,
-          response.headers,
-          response.body,
-          case ending {
-            Finished(trailers) -> internal.Finished(trailers)
-            Aborted(failure) -> internal.Aborted(failure)
-            Abandoned -> internal.Abandoned
-          },
-        )
-    },
-  )
+  exchange_under(redaction.default(), request, reply)
+}
+
+/// Pair an expected request with its reply, storing the request under
+/// `redaction` instead of the default. Pass the redaction the playback
+/// client uses, so a script can expect a field that client keeps with
+/// `redaction.keeping_request_body_fields`. Whatever that redaction keeps,
+/// the script holds as written.
+pub fn exchange_under(
+  redaction: Redaction,
+  request: Request(BitArray),
+  reply: Reply,
+) -> Exchange {
+  internal.Exchange(redaction.request(redaction, request), case reply {
+    Reject(failure) -> internal.Reject(failure)
+    Respond(response, ending) ->
+      internal.Respond(
+        response.status,
+        response.headers,
+        response.body,
+        case ending {
+          Finished(trailers) -> internal.Finished(trailers)
+          Aborted(failure) -> internal.Aborted(failure)
+          Abandoned -> internal.Abandoned
+        },
+      )
+  })
 }
 
 /// The expected request of an exchange, as stored.

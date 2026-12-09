@@ -23,8 +23,14 @@ Status: Accepted
 - It is the second call, after `request_fields_only`, that stores more. The
   caller then owns keeping secrets out of the fields it names.
 - `testing.exchange` keeps storing its request under `redaction.default()`,
-  so a hand-built script cannot expect a kept field's value; a recorded or
-  parsed cassette can.
+  so a script built from a real request never holds its credentials, and
+  `cassette.encode`, which applies no redaction, cannot write them.
+  `testing.exchange_under(redaction, request, reply)` stores the request under
+  a given redaction, so a hand-built script expects a kept field's value when
+  it is given the playback client's redaction. Storing scripted requests as
+  written and redacting only when compared was rejected: it would let a
+  script built from a real prepared request, as LLM Wire's fixtures are,
+  carry its API key into an encoded cassette.
 - This supersedes, for named request-body fields only, ADR 0018's rejection
   of narrowing the default credential list. ADR 0018's rejection of letting a
   named credential header survive stands.
@@ -66,8 +72,6 @@ Status: Accepted
 - `redaction.body_for` keeps using the whole credential list, as for a
   response body; `redaction.request` and `cassette.redact` show what a
   recording stores.
-- Whether `testing.exchange` should take the opt-in for hand-built scripts
-  is left open.
 
 ## Evidence
 
