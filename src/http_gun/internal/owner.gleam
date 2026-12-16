@@ -944,7 +944,9 @@ pub fn check_headers(
 ) -> Result(Nil, error.Reason) {
   let bytes =
     list.fold(headers, 0, fn(total, pair) {
-      total + string.byte_size(pair.0) + string.byte_size(pair.1)
+      total
+      + bit_array.byte_size(bit_array.from_string(pair.0))
+      + bit_array.byte_size(bit_array.from_string(pair.1))
     })
   let count = list.length(headers)
   let #(bytes_kind, count_kind) = case kind {

@@ -90,9 +90,9 @@ pub fn size(exchange: Exchange) -> Int {
   let req = exchange.request
   let request_size =
     bit_array.byte_size(req.body)
-    + string.byte_size(req.host)
-    + string.byte_size(req.path)
-    + string.byte_size(option.unwrap(req.query, ""))
+    + bit_array.byte_size(bit_array.from_string(req.host))
+    + bit_array.byte_size(bit_array.from_string(req.path))
+    + bit_array.byte_size(bit_array.from_string(option.unwrap(req.query, "")))
     + headers_size(req.headers)
     + 64
   case exchange.reply {
@@ -112,7 +112,10 @@ pub fn size(exchange: Exchange) -> Int {
 
 fn headers_size(headers: List(#(String, String))) -> Int {
   list.fold(headers, 0, fn(total, header) {
-    total + string.byte_size(header.0) + string.byte_size(header.1) + 16
+    total
+    + bit_array.byte_size(bit_array.from_string(header.0))
+    + bit_array.byte_size(bit_array.from_string(header.1))
+    + 16
   })
 }
 

@@ -727,7 +727,9 @@ pub fn default_redaction_scrubs_token_exchange_from_recording_test() {
   let port =
     serve(bit_array.from_string(
       "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
-      <> int.to_string(string.byte_size(token_response))
+      <> int.to_string(
+        bit_array.byte_size(bit_array.from_string(token_response)),
+      )
       <> "\r\n\r\n"
       <> token_response,
     ))
@@ -807,7 +809,7 @@ pub fn request_body_rewrite_never_changes_a_recorded_answer_test() {
   let port =
     serve(bit_array.from_string(
       "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: "
-      <> int.to_string(string.byte_size(answer))
+      <> int.to_string(bit_array.byte_size(bit_array.from_string(answer)))
       <> "\r\n\r\n"
       <> answer,
     ))
@@ -1036,7 +1038,8 @@ pub fn recorded_file_is_its_own_conversion_test() {
   string.contains(text, "\"kind\": \"reject\"") |> should.be_true
   string.contains(text, "\"kind\": \"abandoned\"") |> should.be_true
 
-  let assert Ok(tape) = cassette.load(destination, string.byte_size(text))
+  let assert Ok(tape) =
+    cassette.load(destination, bit_array.byte_size(bit_array.from_string(text)))
   let assert Ok(client) = testing.playback(tape, settings)
   let assert Ok(replayed) = http_gun.send(client, asked())
   replayed.response.body |> should.equal(live.response.body)
@@ -1075,7 +1078,8 @@ pub fn recording_budget_counts_stored_bytes_test() {
     cassette.finish(recorded.recording, duration.milliseconds(1000))
   http_gun.stop(recorded.client)
   let assert Ok(text) = simplifile.read(destination)
-  { string.byte_size(text) <= budget } |> should.be_true
+  { bit_array.byte_size(bit_array.from_string(text)) <= budget }
+  |> should.be_true
   cassette.load(destination, budget) |> should.be_ok
   remove(destination)
 
@@ -1099,7 +1103,7 @@ pub fn recording_budget_counts_stored_bytes_test() {
     http_gun.stop(recorded.client)
     let assert Ok(_) = sent
     let size = case simplifile.read(target) {
-      Ok(text) -> string.byte_size(text)
+      Ok(text) -> bit_array.byte_size(bit_array.from_string(text))
       Error(_) -> -1
     }
     remove(target)

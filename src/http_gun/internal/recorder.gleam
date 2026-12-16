@@ -12,7 +12,6 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/otp/actor
 import gleam/result
-import gleam/string
 import http_gun/error
 import http_gun/internal/bridge
 import http_gun/internal/call
@@ -137,8 +136,8 @@ type Message {
 // The envelope a published file holds around its exchanges, with its longer
 // closing; a recording charges it when it starts.
 fn envelope_bytes() -> Int {
-  string.byte_size(codec.envelope_open)
-  + string.byte_size(codec.envelope_close(True))
+  bit_array.byte_size(bit_array.from_string(codec.envelope_open))
+  + bit_array.byte_size(bit_array.from_string(codec.envelope_close(True)))
 }
 
 pub fn start(
@@ -339,7 +338,8 @@ fn reserve_request(
       let fragment = codec.exchange_open(state.count == 0, req)
       case
         state.count >= 10_000
-        || state.bytes + string.byte_size(fragment) > state.options.max_bytes
+        || state.bytes + bit_array.byte_size(bit_array.from_string(fragment))
+        > state.options.max_bytes
       {
         True -> {
           process.send(reply, Error(CaptureLimit))
@@ -361,7 +361,8 @@ fn reserve_request(
               ..state,
               count: id + 1,
               streams: dict.insert(state.streams, id, AwaitHead),
-              bytes: state.bytes + string.byte_size(fragment),
+              bytes: state.bytes
+                + bit_array.byte_size(bit_array.from_string(fragment)),
               queue: list.append(state.queue, [job]),
             )
           process.send(
@@ -434,7 +435,8 @@ fn append_observation(
             }
             Ok(#(text, stage)) ->
               case
-                state.bytes + string.byte_size(text) > state.options.max_bytes
+                state.bytes + bit_array.byte_size(bit_array.from_string(text))
+                > state.options.max_bytes
               {
                 True -> {
                   ack(Error(CaptureLimit))
@@ -453,7 +455,8 @@ fn append_observation(
                   State(
                     ..state,
                     streams: dict.insert(state.streams, id, stage),
-                    bytes: state.bytes + string.byte_size(text),
+                    bytes: state.bytes
+                      + bit_array.byte_size(bit_array.from_string(text)),
                     queue: list.append(state.queue, [job]),
                   )
                 }
