@@ -46,7 +46,6 @@ import gleam/bit_array
 import gleam/int
 import gleam/list
 import gleam/result
-import gleam/string
 import gleam/time/duration.{type Duration}
 import http_gun
 import http_gun/config
@@ -194,7 +193,7 @@ pub fn parse(
   text: String,
   max_bytes: Int,
 ) -> Result(testing.Script, CassetteError) {
-  let size = string.byte_size(text)
+  let size = bit_array.byte_size(bit_array.from_string(text))
   case size > max_bytes {
     True -> Error(TooLarge(int.max(0, max_bytes), size))
     False ->

@@ -216,7 +216,7 @@ pub fn corrupt_and_too_large_cassettes_are_rejected_test() {
   })
   cassette.parse(valid, 100_000) |> should.be_ok
 
-  let size = string.byte_size(valid)
+  let size = bit_array.byte_size(bit_array.from_string(valid))
   cassette.parse(valid, size) |> should.be_ok
   cassette.parse(valid, size - 1)
   |> should.equal(Error(cassette.TooLarge(size - 1, size)))
@@ -309,7 +309,7 @@ pub fn partial_byte_fixture_is_rejected_test() {
 
 pub fn disk_read_limit_is_exact_test() {
   let encoded = cassette.encode(testing.script([]))
-  let size = string.byte_size(encoded)
+  let size = bit_array.byte_size(bit_array.from_string(encoded))
   let path = store(encoded)
   cassette.load(path, size) |> should.be_ok
   cassette.load(path, size - 1)
