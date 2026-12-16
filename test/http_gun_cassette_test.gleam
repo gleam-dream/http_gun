@@ -861,8 +861,8 @@ pub fn in_any_order_gives_identical_requests_their_exchanges_in_order_test() {
 }
 
 // A request that matches no unused exchange fails at the first unused
-// position, consumes nothing, and is kept for `verify` against that
-// exchange's request.
+// position, consumes nothing, and is kept for `verify` against each unused
+// exchange it was compared with.
 pub fn in_any_order_refuses_a_request_matching_no_unused_exchange_test() {
   let a = testing.exchange(at("/a"), respond(200, [], [<<1>>], []))
   let b = testing.exchange(at("/b"), respond(200, [], [<<2>>], []))
@@ -882,11 +882,57 @@ pub fn in_any_order_refuses_a_request_matching_no_unused_exchange_test() {
   three.response.body |> should.equal(<<3>>)
   let assert Ok(verdict) = testing.verify(client)
   list.map(verdict.mismatched, fn(miss) { #(miss.position, miss.actual.path) })
-  |> should.equal([#(1, "/a"), #(1, "/z")])
+  |> should.equal([#(1, "/a"), #(2, "/a"), #(1, "/z"), #(2, "/z")])
   list.map(verdict.mismatched, fn(miss) { miss.expected.path })
-  |> should.equal(["/b", "/b"])
+  |> should.equal(["/b", "/c", "/b", "/c"])
   verdict.unused |> should.equal([b])
   verdict.exhausted |> should.equal([])
+  http_gun.stop(client)
+}
+
+// In any order a refused request is kept against each of the nearest unused
+// exchanges, up to three in script order, so the verdict shows the request
+// that matched nothing and why each of those exchanges did not take it.
+pub fn in_any_order_explains_a_refusal_against_the_nearest_unused_exchanges_test() {
+  let exchanges =
+    list.map(["/a", "/b", "/c", "/d", "/e"], fn(path) {
+      testing.exchange(at(path), respond(200, [], [<<>>], []))
+    })
+  let assert Ok(client) =
+    testing.playback(
+      testing.script(exchanges) |> testing.in_any_order,
+      config.default(),
+    )
+  let assert Ok(_) = http_gun.send(client, at("/b"))
+  let assert Error(unknown) = http_gun.send(client, at("/z"))
+  error.reason(unknown) |> should.equal(error.PlaybackMismatch(0))
+  let assert Ok(verdict) = testing.verify(client)
+  list.map(verdict.mismatched, fn(miss) {
+    #(miss.position, miss.expected.path, miss.actual.path)
+  })
+  |> should.equal([#(0, "/a", "/z"), #(2, "/c", "/z"), #(3, "/d", "/z")])
+  list.length(verdict.unused) |> should.equal(4)
+  http_gun.stop(client)
+}
+
+// The verdict keeps the first 64 refused requests, each with its whole
+// explanation, and counts the rest in `dropped`.
+pub fn in_any_order_keeps_64_explained_refusals_test() {
+  let exchanges =
+    list.map(["/a", "/b"], fn(path) {
+      testing.exchange(at(path), respond(200, [], [<<>>], []))
+    })
+  let assert Ok(client) =
+    testing.playback(
+      testing.script(exchanges) |> testing.in_any_order,
+      config.default(),
+    )
+  list.each(list.repeat(Nil, 65), fn(_) {
+    let assert Error(_) = http_gun.send(client, at("/z"))
+  })
+  let assert Ok(verdict) = testing.verify(client)
+  list.length(verdict.mismatched) |> should.equal(128)
+  verdict.dropped |> should.equal(1)
   http_gun.stop(client)
 }
 

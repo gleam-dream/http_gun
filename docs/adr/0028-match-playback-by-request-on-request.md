@@ -16,9 +16,12 @@ Status: Accepted
   request receives does not depend on how requests were ordered.
 - A request that matches no unused exchange fails with
   `PlaybackMismatch(position)`, where `position` is the first unused
-  exchange's, and consumes nothing. The session keeps it against that
-  exchange's request for `testing.verify`. With no unused exchange, the
-  request fails with `PlaybackExhausted`, as in order.
+  exchange's, and consumes nothing. For `testing.verify` the session keeps
+  it as one `Mismatch` against each of the first three unused exchanges, in
+  script order: adjacent entries sharing `actual`, each with that
+  exchange's position and request. It counts as one refused request toward
+  the 64 kept. With no unused exchange, the request fails with
+  `PlaybackExhausted`, as in order.
 - With `testing.repeating`, a pass ends once every exchange was used, and the
   next starts with every exchange unused. In order this is the existing rule
   (the last exchange is used last); in any order a request matching only
@@ -44,11 +47,21 @@ Status: Accepted
 - Matching the best rather than the first exchange was rejected: a custom
   matcher returns only a `Bool`, and a ranking would make the outcome depend
   on more than script order.
-- Reporting a mismatch against every unused exchange was rejected: the
-  verdict types are closed (ADR 0018), and `Mismatch` holds one expected
-  request. The first unused exchange is the one the default order would
-  have compared, so both orders name the same exchange when nothing has
-  been taken out of order.
+- Keeping a refusal against the first unused exchange alone said only which
+  exchange came first, not what the request was meant to match. Listing it
+  against the nearest unused exchanges shows the request that matched
+  nothing beside each expected request, so a test sees why each was not
+  taken, and it keeps the verdict types closed (ADR 0018): the entries are
+  ordinary `Mismatch` values, and no field or variant is added.
+  `PlaybackMismatch` keeps its single position, the first unused exchange's,
+  which the default order would also have compared.
+- Listing every unused exchange was rejected: one refusal against a large
+  script would hold a copy of most of it, and the nearest exchanges in
+  script order are the ones a reordered request most likely meant. Three
+  is enough to tell a request with a wrong field from one with no
+  counterpart; `Verdict.unused` gives the rest.
+- A new failure reason or a new verdict field naming the candidates was
+  rejected: either changes a closed public type.
 - Forbidding the combination with `repeating` was considered. A pass that
   ends when every exchange was used is the in-order rule restated, so the
   combination has one meaning and needs no new type.
@@ -62,6 +75,9 @@ Status: Accepted
   the two orders equal.
 - Matching in any order compares a request with up to every unused
   exchange; the cost grows with the script, which the 16 MiB budget bounds.
+- In any order, `Verdict.mismatched` can hold up to three entries for one
+  refused request, so a test that counts refused requests groups adjacent
+  entries sharing `actual` rather than counting entries.
 
 ## Evidence
 
@@ -69,6 +85,8 @@ Status: Accepted
   (`in_any_order_answers_requests_out_of_script_order_test`,
   `in_any_order_gives_identical_requests_their_exchanges_in_order_test`,
   `in_any_order_refuses_a_request_matching_no_unused_exchange_test`,
+  `in_any_order_explains_a_refusal_against_the_nearest_unused_exchanges_test`,
+  `in_any_order_keeps_64_explained_refusals_test`,
   `in_any_order_repeats_after_every_exchange_was_used_test`). The first
   replays a script round-tripped through `cassette.encode` and
   `cassette.parse` in the reverse order; each failed in order before the

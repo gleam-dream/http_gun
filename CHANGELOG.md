@@ -8,9 +8,10 @@
   unused exchange, in script order, that it matches, so code that sends its
   requests in another order than the script replays it. Identical requests
   take their exchanges in script order. A request matching no unused
-  exchange fails with `PlaybackMismatch` at the first unused position. The
-  default order is unchanged, and cassettes do not store the setting. See
-  ADR 0028.
+  exchange fails with `PlaybackMismatch` at the first unused position, and
+  `testing.verify` lists it against each of the first three unused
+  exchanges, so a test sees why none matched. The default order is
+  unchanged, and cassettes do not store the setting. See ADR 0028.
 
 ## 0.4.2 - 2026-12-09
 

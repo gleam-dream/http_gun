@@ -141,16 +141,36 @@ pub fn invalid(exchanges: List(Exchange)) -> Option(Int) {
 
 pub const max_bytes = 16_777_216
 
-/// Ordered exchanges, how to match them, whether a request may take any
-/// unused exchange rather than only the next one, and whether playback
-/// starts again once every exchange was used.
+/// Ordered exchanges, how to match them, which exchanges a request is
+/// compared with, and what follows the last unused exchange.
 pub type Script {
   Script(
     exchanges: List(Exchange),
     matching: Matching,
-    any_order: Bool,
-    repeating: Bool,
+    order: Order,
+    at_end: AtEnd,
   )
+}
+
+/// Which unused exchanges a request is compared with.
+pub type Order {
+  /// The next unused exchange only.
+  InOrder
+  /// Every unused exchange; the first in script order that matches wins.
+  AnyOrder
+}
+
+/// What playback does once every exchange was used.
+pub type AtEnd {
+  /// Refuse every further request as exhausted.
+  Exhaust
+  /// Start a new pass with every exchange unused.
+  StartAgain
+}
+
+/// A script of `exchanges`, matched exactly, in order, exhausted at its end.
+pub fn new(exchanges: List(Exchange)) -> Script {
+  Script(exchanges, exact, InOrder, Exhaust)
 }
 
 /// A request refused at `position`, beside the exchange's request, both in

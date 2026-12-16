@@ -102,12 +102,14 @@ pub type Replay {
     /// order. In order, a request is compared with the first only; in any
     /// order, it takes the first it matches.
     remaining: List(#(Int, script.Exchange)),
-    any_order: Bool,
+    order: script.Order,
     cycle: Cycle,
     matching: script.Matching,
     /// Failed requests in match-key form, newest first, for `verify`: at
-    /// most `kept_refusals` of each kind, the rest counted in `dropped`.
-    mismatched: List(script.Missed),
+    /// most `kept_refusals` of each kind, the rest counted in `dropped`. A
+    /// mismatched request is kept as one group, against each exchange it
+    /// was compared with, up to `explained_exchanges`, in script order.
+    mismatched: List(List(script.Missed)),
     exhausted: List(request.Request(BitArray)),
     dropped: Int,
   )
@@ -122,6 +124,10 @@ pub type Cycle {
 
 const kept_refusals = 64
 
+// In any order, a refused request is kept against at most this many of the
+// first unused exchanges.
+const explained_exchanges = 3
+
 // A replay that has kept `kept` refusals of one kind keeps the next, or only
 // counts it once the bound is reached.
 fn keep(replay: Replay, kept: List(a), add: fn() -> Replay) -> Replay {
@@ -135,15 +141,15 @@ fn keep(replay: Replay, kept: List(a), add: fn() -> Replay) -> Replay {
 pub fn playback(
   exchanges: List(script.Exchange),
   matching: script.Matching,
-  any_order: Bool,
-  repeating: Bool,
+  order: script.Order,
+  at_end: script.AtEnd,
 ) -> Mode {
   let indexed = list.index_map(exchanges, fn(exchange, at) { #(at, exchange) })
-  let cycle = case repeating, indexed {
-    True, [_, ..] -> Repeating(indexed, False)
+  let cycle = case at_end, indexed {
+    script.StartAgain, [_, ..] -> Repeating(indexed, False)
     _, _ -> Once
   }
-  Playback(Replay(indexed, any_order, cycle, matching, [], [], 0))
+  Playback(Replay(indexed, order, cycle, matching, [], [], 0))
 }
 
 type Phase {
@@ -499,7 +505,7 @@ fn handle(state: State, message: Message) -> actor.Next(State, Message) {
         Ok(case state.mode {
           Playback(replay) ->
             Some(script.Report(
-              list.reverse(replay.mismatched),
+              list.reverse(replay.mismatched) |> list.flatten,
               list.reverse(replay.exhausted),
               case replay.cycle {
                 Repeating(lapped: True, ..) -> []
@@ -1126,12 +1132,8 @@ fn checking_count(state: State) -> Int {
 }
 
 fn admit_playback(state: State, p: Pending, replay: Replay) -> State {
-  let refuse = fn(against) {
-    State(
-      ..state,
-      mode: Playback(note_miss(replay, state.config.redaction, p, against)),
-    )
-  }
+  let policy = state.config.redaction
+  let refuse = fn(noted) { State(..state, mode: Playback(noted)) }
   let Replay(remaining:, matching:, ..) = replay
   case remaining, replay.cycle {
     [], Repeating(every:, ..) ->
@@ -1142,14 +1144,14 @@ fn admit_playback(state: State, p: Pending, replay: Replay) -> State {
       )
     [], Once -> {
       reject(p, error.PlaybackExhausted)
-      refuse(None)
+      refuse(note_exhausted(replay, policy, p))
     }
     [#(first, next), ..], _ -> {
       // In order only the next exchange is a candidate; in any order every
       // unused one is, and the first in script order that matches wins.
-      let candidates = case replay.any_order {
-        True -> remaining
-        False -> [#(first, next)]
+      let candidates = case replay.order {
+        script.AnyOrder -> remaining
+        script.InOrder -> [#(first, next)]
       }
       let found =
         list.find(candidates, fn(pair) {
@@ -1161,10 +1163,13 @@ fn admit_playback(state: State, p: Pending, replay: Replay) -> State {
           )
         })
       case found {
-        // A refusal names the first unused exchange, whatever the order.
+        // A refusal names the first unused exchange, whatever the order;
+        // `verify` keeps it against the nearest exchanges it was compared
+        // with.
         Error(Nil) -> {
           reject(p, error.PlaybackMismatch(first))
-          refuse(Some(#(first, next.request)))
+          let against = list.take(candidates, explained_exchanges)
+          refuse(note_mismatch(replay, policy, p, against))
         }
         Ok(#(position, exchange)) -> {
           lifecycle.emit(p.observation, telemetry.AdmissionGranted)
@@ -1221,29 +1226,35 @@ fn admit_playback(state: State, p: Pending, replay: Replay) -> State {
   }
 }
 
-// Keep a failed playback request, in the form matching compared, for
-// `verify`. `against` is the exchange it was compared with; `None` means the
-// script was exhausted.
-fn note_miss(
+// Keep a mismatched playback request for `verify`, in the form matching
+// compared, beside each exchange in `against`, which it did not match.
+fn note_mismatch(
   replay: Replay,
   policy: redaction.Redaction,
   p: Pending,
-  against: Option(#(Int, request.Request(BitArray))),
+  against: List(#(Int, script.Exchange)),
 ) -> Replay {
   let key = script.key(policy, replay.matching.ignored, _)
-  case against {
-    Some(#(at, expected)) ->
-      keep(replay, replay.mismatched, fn() {
-        Replay(..replay, mismatched: [
-          script.Missed(at, key(expected), key(p.request())),
-          ..replay.mismatched
-        ])
+  let actual = key(p.request())
+  keep(replay, replay.mismatched, fn() {
+    let group =
+      list.map(against, fn(pair) {
+        script.Missed(pair.0, key({ pair.1 }.request), actual)
       })
-    None ->
-      keep(replay, replay.exhausted, fn() {
-        Replay(..replay, exhausted: [key(p.request()), ..replay.exhausted])
-      })
-  }
+    Replay(..replay, mismatched: [group, ..replay.mismatched])
+  })
+}
+
+// Keep a request refused because the script was exhausted, for `verify`.
+fn note_exhausted(
+  replay: Replay,
+  policy: redaction.Redaction,
+  p: Pending,
+) -> Replay {
+  let key = script.key(policy, replay.matching.ignored, _)
+  keep(replay, replay.exhausted, fn() {
+    Replay(..replay, exhausted: [key(p.request()), ..replay.exhausted])
+  })
 }
 
 fn reserve_capture(

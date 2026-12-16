@@ -140,7 +140,7 @@ pub fn reply(exchange: Exchange) -> Reply {
 
 /// A script of exchanges, matched in order and exactly.
 pub fn script(exchanges: List(Exchange)) -> Script {
-  internal.Script(exchanges, internal.exact, False, False)
+  internal.new(exchanges)
 }
 
 /// The exchanges of a script, in order.
@@ -170,7 +170,7 @@ pub fn ignoring_headers(script: Script, names: List(String)) -> Script {
 /// reports no unused exchange. Like `ignoring_headers`, this is a playback
 /// setting that `cassette.encode` does not store.
 pub fn repeating(script: Script) -> Script {
-  internal.Script(..script, repeating: True)
+  internal.Script(..script, at_end: internal.StartAgain)
 }
 
 /// Let each request take the first unused exchange, in script order, that
@@ -180,11 +180,12 @@ pub fn repeating(script: Script) -> Script {
 /// order, so the replies do not depend on how the requests were ordered.
 /// A request that matches no unused exchange fails with
 /// `PlaybackMismatch(position)` of the first unused exchange and consumes
-/// nothing; `verify` keeps it against that exchange. With `repeating`, a
+/// nothing; `verify` keeps it against each of the first three unused
+/// exchanges, so a test sees why none of them took it. With `repeating`, a
 /// new pass starts once every exchange was used. Like `repeating`, this is
 /// a playback setting that `cassette.encode` does not store.
 pub fn in_any_order(script: Script) -> Script {
-  internal.Script(..script, any_order: True)
+  internal.Script(..script, order: internal.AnyOrder)
 }
 
 /// Replace the exact comparison. `compare` receives the expected and the
@@ -232,8 +233,8 @@ pub fn playback(
     pool.playback(
       script.exchanges,
       script.matching,
-      script.any_order,
-      script.repeating,
+      script.order,
+      script.at_end,
     ),
   )
   |> result.map(fn(started) { started.data })
@@ -267,8 +268,10 @@ pub type Mismatch {
 /// `Verdict([], [], [], 0)`.
 pub type Verdict {
   Verdict(
-    /// Requests that did not match the next exchange (in any order, any
-    /// unused exchange, kept against the first), oldest first: the first 64.
+    /// Requests that did not match the next exchange, oldest first: the
+    /// first 64. In any order, a request that matched no unused exchange is
+    /// listed once against each of the first three unused exchanges, in
+    /// script order; those entries are adjacent and share `actual`.
     mismatched: List(Mismatch),
     /// Requests that arrived after the last exchange, oldest first, in the
     /// same form: the first 64.
