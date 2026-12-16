@@ -21,7 +21,8 @@
 //// policy. Each request must match the next exchange: a mismatch fails with
 //// `PlaybackMismatch(position)` and leaves the exchange in place, and a
 //// request after the last fails with `PlaybackExhausted`. Concurrent
-//// requests are matched in admission order.
+//// requests are matched in admission order. `in_any_order` lets a request
+//// take the first unused exchange it matches instead.
 ////
 //// Matching compares method, URL, headers and body bytes after the
 //// configuration's redaction (`config.with_redaction`) is applied to both
@@ -139,7 +140,7 @@ pub fn reply(exchange: Exchange) -> Reply {
 
 /// A script of exchanges, matched in order and exactly.
 pub fn script(exchanges: List(Exchange)) -> Script {
-  internal.Script(exchanges, internal.exact, False)
+  internal.Script(exchanges, internal.exact, False, False)
 }
 
 /// The exchanges of a script, in order.
@@ -161,14 +162,29 @@ pub fn ignoring_headers(script: Script, names: List(String)) -> Script {
   )
 }
 
-/// Start again at the first exchange after the last, so a non-empty script
-/// is never exhausted: a test that answers every request with the same built
-/// failure needs one exchange, with `matching` accepting any request.
+/// Start again at the first exchange after the last (in any order, once
+/// every exchange was used), so a non-empty script is never exhausted: a
+/// test that answers every request with the same built failure needs one
+/// exchange, with `matching` accepting any request.
 /// Positions stay within the script, and once a pass has completed `verify`
 /// reports no unused exchange. Like `ignoring_headers`, this is a playback
 /// setting that `cassette.encode` does not store.
 pub fn repeating(script: Script) -> Script {
   internal.Script(..script, repeating: True)
+}
+
+/// Let each request take the first unused exchange, in script order, that
+/// it matches, rather than only the next one, so code that sends its
+/// requests in another order than the script, such as concurrent calls,
+/// still replays it. Identical requests take their exchanges in script
+/// order, so the replies do not depend on how the requests were ordered.
+/// A request that matches no unused exchange fails with
+/// `PlaybackMismatch(position)` of the first unused exchange and consumes
+/// nothing; `verify` keeps it against that exchange. With `repeating`, a
+/// new pass starts once every exchange was used. Like `repeating`, this is
+/// a playback setting that `cassette.encode` does not store.
+pub fn in_any_order(script: Script) -> Script {
+  internal.Script(..script, any_order: True)
 }
 
 /// Replace the exact comparison. `compare` receives the expected and the
@@ -213,7 +229,12 @@ pub fn playback(
   })
   pool.start(
     settings,
-    pool.playback(script.exchanges, script.matching, script.repeating),
+    pool.playback(
+      script.exchanges,
+      script.matching,
+      script.any_order,
+      script.repeating,
+    ),
   )
   |> result.map(fn(started) { started.data })
   |> result.replace_error(http_gun.StartFailed)
@@ -246,8 +267,8 @@ pub type Mismatch {
 /// `Verdict([], [], [], 0)`.
 pub type Verdict {
   Verdict(
-    /// Requests that did not match the next exchange, oldest first: the
-    /// first 64.
+    /// Requests that did not match the next exchange (in any order, any
+    /// unused exchange, kept against the first), oldest first: the first 64.
     mismatched: List(Mismatch),
     /// Requests that arrived after the last exchange, oldest first, in the
     /// same form: the first 64.

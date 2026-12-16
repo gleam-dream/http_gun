@@ -95,12 +95,15 @@ pub type Mode {
   Playback(Replay)
 }
 
-/// A playback session's cursor and what it refused.
+/// A playback session's unused exchanges and what it refused.
 pub type Replay {
   Replay(
-    remaining: List(script.Exchange),
+    /// Exchanges not used in this pass, with their positions, in script
+    /// order. In order, a request is compared with the first only; in any
+    /// order, it takes the first it matches.
+    remaining: List(#(Int, script.Exchange)),
+    any_order: Bool,
     cycle: Cycle,
-    position: Int,
     matching: script.Matching,
     /// Failed requests in match-key form, newest first, for `verify`: at
     /// most `kept_refusals` of each kind, the rest counted in `dropped`.
@@ -114,7 +117,7 @@ pub type Replay {
 pub type Cycle {
   Once
   /// `every` exchange of a non-empty script; `lapped` once a pass completed.
-  Repeating(every: List(script.Exchange), lapped: Bool)
+  Repeating(every: List(#(Int, script.Exchange)), lapped: Bool)
 }
 
 const kept_refusals = 64
@@ -128,17 +131,19 @@ fn keep(replay: Replay, kept: List(a), add: fn() -> Replay) -> Replay {
   }
 }
 
-/// Start playback at the first exchange with nothing reported.
+/// Start playback with every exchange unused and nothing reported.
 pub fn playback(
   exchanges: List(script.Exchange),
   matching: script.Matching,
+  any_order: Bool,
   repeating: Bool,
 ) -> Mode {
-  let cycle = case repeating, exchanges {
-    True, [_, ..] -> Repeating(exchanges, False)
+  let indexed = list.index_map(exchanges, fn(exchange, at) { #(at, exchange) })
+  let cycle = case repeating, indexed {
+    True, [_, ..] -> Repeating(indexed, False)
     _, _ -> Once
   }
-  Playback(Replay(exchanges, cycle, 0, matching, [], [], 0))
+  Playback(Replay(indexed, any_order, cycle, matching, [], [], 0))
 }
 
 type Phase {
@@ -498,7 +503,7 @@ fn handle(state: State, message: Message) -> actor.Next(State, Message) {
               list.reverse(replay.exhausted),
               case replay.cycle {
                 Repeating(lapped: True, ..) -> []
-                _ -> replay.remaining
+                _ -> list.map(replay.remaining, fn(pair) { pair.1 })
               },
               replay.dropped,
             ))
@@ -1127,37 +1132,41 @@ fn admit_playback(state: State, p: Pending, replay: Replay) -> State {
       mode: Playback(note_miss(replay, state.config.redaction, p, against)),
     )
   }
-  let Replay(remaining:, position:, matching:, ..) = replay
+  let Replay(remaining:, matching:, ..) = replay
   case remaining, replay.cycle {
     [], Repeating(every:, ..) ->
       admit_playback(
         state,
         p,
-        Replay(
-          ..replay,
-          remaining: every,
-          position: 0,
-          cycle: Repeating(every, True),
-        ),
+        Replay(..replay, remaining: every, cycle: Repeating(every, True)),
       )
     [], Once -> {
       reject(p, error.PlaybackExhausted)
       refuse(None)
     }
-    [exchange, ..rest], _ ->
-      case
-        script.matches(
-          matching,
-          state.config.redaction,
-          exchange.request,
-          p.request(),
-        )
-      {
-        False -> {
-          reject(p, error.PlaybackMismatch(position))
-          refuse(Some(#(position, exchange.request)))
+    [#(first, next), ..], _ -> {
+      // In order only the next exchange is a candidate; in any order every
+      // unused one is, and the first in script order that matches wins.
+      let candidates = case replay.any_order {
+        True -> remaining
+        False -> [#(first, next)]
+      }
+      let found =
+        list.find(candidates, fn(pair) {
+          script.matches(
+            matching,
+            state.config.redaction,
+            { pair.1 }.request,
+            p.request(),
+          )
+        })
+      case found {
+        // A refusal names the first unused exchange, whatever the order.
+        Error(Nil) -> {
+          reject(p, error.PlaybackMismatch(first))
+          refuse(Some(#(first, next.request)))
         }
-        True -> {
+        Ok(#(position, exchange)) -> {
           lifecycle.emit(p.observation, telemetry.AdmissionGranted)
           let self = state.self
           let release = fn(released) {
@@ -1191,7 +1200,12 @@ fn admit_playback(state: State, p: Pending, replay: Replay) -> State {
               State(
                 ..state,
                 mode: Playback(
-                  Replay(..replay, remaining: rest, position: position + 1),
+                  Replay(
+                    ..replay,
+                    remaining: list.filter(remaining, fn(pair) {
+                      pair.0 != position
+                    }),
+                  ),
                 ),
                 owners: dict.insert(
                   state.owners,
@@ -1203,6 +1217,7 @@ fn admit_playback(state: State, p: Pending, replay: Replay) -> State {
           }
         }
       }
+    }
   }
 }
 

@@ -138,10 +138,16 @@ pub fn invalid(exchanges: List(Exchange)) -> Option(Int) {
 
 pub const max_bytes = 16_777_216
 
-/// Ordered exchanges, how to match them, and whether playback starts again
-/// at the first exchange after the last.
+/// Ordered exchanges, how to match them, whether a request may take any
+/// unused exchange rather than only the next one, and whether playback
+/// starts again once every exchange was used.
 pub type Script {
-  Script(exchanges: List(Exchange), matching: Matching, repeating: Bool)
+  Script(
+    exchanges: List(Exchange),
+    matching: Matching,
+    any_order: Bool,
+    repeating: Bool,
+  )
 }
 
 /// A request refused at `position`, beside the exchange's request, both in

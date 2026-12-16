@@ -1,5 +1,5 @@
-//// Offline use: scripted playback, mismatch and exhaustion, verification, a
-//// repeating failure, a failure that keeps its response head, cassette
+//// Offline use: scripted playback, mismatch and exhaustion, verification,
+//// playback in any order, a repeating failure, a failure that keeps its response head, cassette
 //// redaction, and masking for requests a consumer normalises.
 
 import gleam/http/request
@@ -28,6 +28,7 @@ fn remove_fixture(path: String) -> Nil
 pub fn main() -> Nil {
   scripted()
   verified()
+  any_order()
   always_failing()
   retry_after()
   redacted_cassette()
@@ -155,6 +156,40 @@ fn redacted_cassette() -> Nil {
   let assert <<"abc":utf8>> = buffered.response.body
   http_gun.stop(replay)
   // snips-end: record-and-load
+}
+
+// Code that sends its requests in another order than the script was
+// recorded in, for example concurrently, replays it in any order: each
+// request takes the first unused exchange it matches, so identical requests
+// still take their exchanges in script order.
+fn any_order() -> Nil {
+  let assert Ok(base) = request.to("https://api.example.test/")
+  let at = fn(path) { base |> request.set_path(path) |> request.set_body(<<>>) }
+  let answer = fn(text) {
+    testing.Respond(
+      response.new(200) |> response.set_body([<<text:utf8>>]),
+      testing.Finished([]),
+    )
+  }
+  let script =
+    testing.script([
+      testing.exchange(at("/user"), answer("ada")),
+      testing.exchange(at("/status"), answer("pending")),
+      testing.exchange(at("/status"), answer("done")),
+    ])
+    |> testing.in_any_order
+  let assert Ok(client) = testing.playback(script, config.default())
+  let assert Ok(first) = http_gun.send(client, at("/status"))
+  let assert <<"pending":utf8>> = first.response.body
+  let assert Ok(second) = http_gun.send(client, at("/status"))
+  let assert <<"done":utf8>> = second.response.body
+  let assert Ok(user) = http_gun.send(client, at("/user"))
+  let assert <<"ada":utf8>> = user.response.body
+  let assert Ok(testing.Verdict([], [], [], 0)) = testing.verify(client)
+  // Once every exchange was used, playback is exhausted as before.
+  let assert Error(used) = http_gun.send(client, at("/status"))
+  let assert error.PlaybackExhausted = error.reason(used)
+  http_gun.stop(client)
 }
 
 // One built failure answers every request, however many the code under

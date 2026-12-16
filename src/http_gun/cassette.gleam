@@ -200,7 +200,7 @@ pub fn parse(
     False ->
       codec.parse(text)
       |> result.map(fn(exchanges) {
-        script.Script(exchanges, script.exact, False)
+        script.Script(exchanges, script.exact, False, False)
       })
       |> result.map_error(fn(problem) {
         case problem {

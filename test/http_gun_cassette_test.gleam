@@ -815,6 +815,101 @@ pub fn repeating_script_answers_past_its_end_test() {
   http_gun.stop(empty)
 }
 
+fn at(path: String) -> request.Request(BitArray) {
+  request.set_path(req(), path)
+}
+
+// A script played in any order answers a request with the first unused
+// exchange it matches, so a program that reorders its calls still replays a
+// cassette recorded in another order.
+pub fn in_any_order_answers_requests_out_of_script_order_test() {
+  let recorded =
+    testing.script([
+      testing.exchange(at("/a"), respond(200, [], [<<"reply-a">>], [])),
+      testing.exchange(at("/b"), respond(201, [], [<<"reply-b">>], [])),
+    ])
+  let assert Ok(script) = cassette.parse(cassette.encode(recorded), 1_048_576)
+  let assert Ok(client) =
+    testing.playback(script |> testing.in_any_order, config.default())
+  let assert Ok(b) = http_gun.send(client, at("/b"))
+  b.response.body |> should.equal(<<"reply-b">>)
+  let assert Ok(a) = http_gun.send(client, at("/a"))
+  a.response.body |> should.equal(<<"reply-a">>)
+  testing.verify(client) |> should.equal(Ok(testing.Verdict([], [], [], 0)))
+  let assert Error(exhausted) = http_gun.send(client, at("/a"))
+  error.reason(exhausted) |> should.equal(error.PlaybackExhausted)
+  http_gun.stop(client)
+}
+
+// Identical requests take their exchanges in script order, so the replies
+// they get do not depend on the order of the other requests.
+pub fn in_any_order_gives_identical_requests_their_exchanges_in_order_test() {
+  let script =
+    testing.script([
+      testing.exchange(at("/poll"), respond(202, [], [<<1>>], [])),
+      testing.exchange(at("/other"), respond(200, [], [<<9>>], [])),
+      testing.exchange(at("/poll"), respond(200, [], [<<2>>], [])),
+    ])
+    |> testing.in_any_order
+  let assert Ok(client) = testing.playback(script, config.default())
+  let assert Ok(first) = http_gun.send(client, at("/poll"))
+  let assert Ok(second) = http_gun.send(client, at("/poll"))
+  let assert Ok(other) = http_gun.send(client, at("/other"))
+  #(first.response.body, second.response.body, other.response.body)
+  |> should.equal(#(<<1>>, <<2>>, <<9>>))
+  http_gun.stop(client)
+}
+
+// A request that matches no unused exchange fails at the first unused
+// position, consumes nothing, and is kept for `verify` against that
+// exchange's request.
+pub fn in_any_order_refuses_a_request_matching_no_unused_exchange_test() {
+  let a = testing.exchange(at("/a"), respond(200, [], [<<1>>], []))
+  let b = testing.exchange(at("/b"), respond(200, [], [<<2>>], []))
+  let c = testing.exchange(at("/c"), respond(200, [], [<<3>>], []))
+  let assert Ok(client) =
+    testing.playback(
+      testing.script([a, b, c]) |> testing.in_any_order,
+      config.default(),
+    )
+  let assert Ok(_) = http_gun.send(client, at("/a"))
+  // `/a` was used: the refusal names `/b`, the first unused exchange.
+  let assert Error(used) = http_gun.send(client, at("/a"))
+  error.reason(used) |> should.equal(error.PlaybackMismatch(1))
+  let assert Error(unknown) = http_gun.send(client, at("/z"))
+  error.reason(unknown) |> should.equal(error.PlaybackMismatch(1))
+  let assert Ok(three) = http_gun.send(client, at("/c"))
+  three.response.body |> should.equal(<<3>>)
+  let assert Ok(verdict) = testing.verify(client)
+  list.map(verdict.mismatched, fn(miss) { #(miss.position, miss.actual.path) })
+  |> should.equal([#(1, "/a"), #(1, "/z")])
+  list.map(verdict.mismatched, fn(miss) { miss.expected.path })
+  |> should.equal(["/b", "/b"])
+  verdict.unused |> should.equal([b])
+  verdict.exhausted |> should.equal([])
+  http_gun.stop(client)
+}
+
+// Repeating in any order starts a new pass once every exchange was used;
+// within a pass, a request whose exchanges were all used is refused.
+pub fn in_any_order_repeats_after_every_exchange_was_used_test() {
+  let a = testing.exchange(at("/a"), respond(200, [], [<<1>>], []))
+  let b = testing.exchange(at("/b"), respond(200, [], [<<2>>], []))
+  let script =
+    testing.script([a, b]) |> testing.in_any_order |> testing.repeating
+  let assert Ok(client) = testing.playback(script, config.default())
+  let assert Ok(_) = http_gun.send(client, at("/b"))
+  let assert Error(used) = http_gun.send(client, at("/b"))
+  error.reason(used) |> should.equal(error.PlaybackMismatch(0))
+  let assert Ok(_) = http_gun.send(client, at("/a"))
+  let assert Ok(again) = http_gun.send(client, at("/b"))
+  again.response.body |> should.equal(<<2>>)
+  let assert Ok(verdict) = testing.verify(client)
+  verdict.unused |> should.equal([])
+  verdict.exhausted |> should.equal([])
+  http_gun.stop(client)
+}
+
 // `cassette.redact` stores what a recording under a keeping redaction would:
 // the kept JSON field survives, a form field of that name does not, and
 // `request_fields_only` still leaves the answer as received. Cleaning with
