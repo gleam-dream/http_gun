@@ -10,7 +10,7 @@
   (slug: "term-view-destination", title: [View destination], body: [A per-call policy that selects hosts or refuses an address class admitted by the client. A plaintext-only restriction does not select a destination.]),
   (slug: "term-flow-credit", title: [Flow credit], body: [Permission for Gun to deliver a response data event. It counts messages rather than bytes or parser allocations.]),
   (slug: "term-read-wait", title: [Read wait], body: [One pending demand for the next body event. Its optional local expiry ends that wait without ending the exchange.]),
-  (slug: "term-playback-session", title: [Playback session], body: [An offline client's ordered consumption cursor over a validated script. A mismatch does not advance that cursor.]),
+  (slug: "term-playback-session", title: [Playback session], body: [An offline client's consumption of a validated script: the exchanges it has not used and what it refused. In order a request takes the next unused exchange; in any order, the first unused one it matches. A mismatch consumes nothing.]),
   (slug: "term-capture-reservation", title: [Capture reservation], body: [An exchange position reserved before live execution for a recording. Positions establish fixture order independently of completion order.]),
   (slug: "term-recording-session", title: [Recording session], body: [An owner of bounded captured exchanges and the authority to finalize their fixture. Its result is independent of the live HTTP result.]),
   (slug: "term-cassette", title: [Cassette], body: [A versioned JSON value containing ordered HTTP request and reply observations. It is data rather than a live network or playback capability.]),

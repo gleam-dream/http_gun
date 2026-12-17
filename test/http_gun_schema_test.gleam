@@ -263,7 +263,12 @@ pub fn conversion_is_idempotent_test() {
     )
   convert(text, 100_000) |> should.equal(Ok(text))
   convert(text, 10)
-  |> should.equal(Error(cassette.TooLarge(10, string.byte_size(text))))
+  |> should.equal(
+    Error(cassette.TooLarge(
+      10,
+      bit_array.byte_size(bit_array.from_string(text)),
+    )),
+  )
   convert("not JSON", 100) |> should.equal(Error(cassette.Corrupt))
 }
 

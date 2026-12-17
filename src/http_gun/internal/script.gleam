@@ -90,9 +90,9 @@ pub fn size(exchange: Exchange) -> Int {
   let req = exchange.request
   let request_size =
     bit_array.byte_size(req.body)
-    + string.byte_size(req.host)
-    + string.byte_size(req.path)
-    + string.byte_size(option.unwrap(req.query, ""))
+    + bit_array.byte_size(bit_array.from_string(req.host))
+    + bit_array.byte_size(bit_array.from_string(req.path))
+    + bit_array.byte_size(bit_array.from_string(option.unwrap(req.query, "")))
     + headers_size(req.headers)
     + 64
   case exchange.reply {
@@ -112,7 +112,10 @@ pub fn size(exchange: Exchange) -> Int {
 
 fn headers_size(headers: List(#(String, String))) -> Int {
   list.fold(headers, 0, fn(total, header) {
-    total + string.byte_size(header.0) + string.byte_size(header.1) + 16
+    total
+    + bit_array.byte_size(bit_array.from_string(header.0))
+    + bit_array.byte_size(bit_array.from_string(header.1))
+    + 16
   })
 }
 
@@ -138,10 +141,36 @@ pub fn invalid(exchanges: List(Exchange)) -> Option(Int) {
 
 pub const max_bytes = 16_777_216
 
-/// Ordered exchanges, how to match them, and whether playback starts again
-/// at the first exchange after the last.
+/// Ordered exchanges, how to match them, which exchanges a request is
+/// compared with, and what follows the last unused exchange.
 pub type Script {
-  Script(exchanges: List(Exchange), matching: Matching, repeating: Bool)
+  Script(
+    exchanges: List(Exchange),
+    matching: Matching,
+    order: Order,
+    at_end: AtEnd,
+  )
+}
+
+/// Which unused exchanges a request is compared with.
+pub type Order {
+  /// The next unused exchange only.
+  InOrder
+  /// Every unused exchange; the first in script order that matches wins.
+  AnyOrder
+}
+
+/// What playback does once every exchange was used.
+pub type AtEnd {
+  /// Refuse every further request as exhausted.
+  Exhaust
+  /// Start a new pass with every exchange unused.
+  StartAgain
+}
+
+/// A script of `exchanges`, matched exactly, in order, exhausted at its end.
+pub fn new(exchanges: List(Exchange)) -> Script {
+  Script(exchanges, exact, InOrder, Exhaust)
 }
 
 /// A request refused at `position`, beside the exchange's request, both in

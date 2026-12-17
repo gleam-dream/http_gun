@@ -1,5 +1,31 @@
 # Changelog
 
+## Unreleased
+
+### Breaking
+
+- `testing.Script` no longer has a `repeating: Bool` field. A script now
+  holds `order` (`InOrder` or `AnyOrder`) and `at_end` (`Exhaust` or
+  `StartAgain`). Code that only calls `testing.repeating(script)` is
+  unaffected: it still makes playback start again after the last exchange,
+  and now sets `at_end` to `StartAgain`. Code that read `script.repeating`
+  reads `script.at_end` instead: `StartAgain` where `repeating` was `True`,
+  `Exhaust` where it was `False`. Code that built or updated the record with
+  `repeating: True` calls `testing.repeating` instead; code that set
+  `repeating: False` sets `at_end: Exhaust` with a record update that keeps
+  the other fields, because `testing.repeating` always starts again.
+
+### Added
+
+- `testing.in_any_order(script)` lets each playback request take the first
+  unused exchange, in script order, that it matches, so code that sends its
+  requests in another order than the script replays it. Identical requests
+  take their exchanges in script order. A request matching no unused
+  exchange fails with `PlaybackMismatch` at the first unused position, and
+  `testing.verify` lists it against each of the first three unused
+  exchanges, so a test sees why none matched. The default order is
+  unchanged, and cassettes do not store the setting. See ADR 0028.
+
 ## 0.4.2 - 2026-12-09
 
 ### Added
