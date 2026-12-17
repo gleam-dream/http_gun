@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Breaking
+
+- `testing.Script` no longer has a `repeating: Bool` field. A script now
+  holds `order` (`InOrder` or `AnyOrder`) and `at_end` (`Exhaust` or
+  `StartAgain`). Code that only calls `testing.repeating(script)` is
+  unaffected: it still makes playback start again after the last exchange,
+  and now sets `at_end` to `StartAgain`. Code that read `script.repeating`
+  reads `script.at_end` instead: `StartAgain` where `repeating` was `True`,
+  `Exhaust` where it was `False`. Code that built or updated the record with
+  `repeating:` uses `testing.repeating` instead.
+
 ### Added
 
 - `testing.in_any_order(script)` lets each playback request take the first
