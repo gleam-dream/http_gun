@@ -11,7 +11,9 @@
   and now sets `at_end` to `StartAgain`. Code that read `script.repeating`
   reads `script.at_end` instead: `StartAgain` where `repeating` was `True`,
   `Exhaust` where it was `False`. Code that built or updated the record with
-  `repeating:` uses `testing.repeating` instead.
+  `repeating: True` calls `testing.repeating` instead; code that set
+  `repeating: False` sets `at_end: Exhaust` with a record update that keeps
+  the other fields, because `testing.repeating` always starts again.
 
 ### Added
 
