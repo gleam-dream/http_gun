@@ -8,9 +8,12 @@ Status: Accepted
 
 - `testing.in_any_order(script)` is a playback setting, like
   `testing.repeating` and `testing.ignoring_headers`. Under it each request
-  takes the first unused exchange, in script order, whose match key equals
-  the request's: the same normalisation, redaction, ignored headers and
-  custom matcher as in order. Cassettes do not store it.
+  takes the first unused exchange, in script order, that matches it, under
+  the same normalisation, redaction and ignored headers as in order. By
+  default an exchange matches when its match key equals the request's; with
+  `testing.matching`, the custom matcher replaces that equality, and the
+  request takes the first unused exchange the matcher accepts. Cassettes do
+  not store the setting.
 - A used exchange is never matched again within a pass. Identical requests
   therefore take their exchanges in script order, and the reply each
   request receives does not depend on how requests were ordered.
@@ -76,8 +79,11 @@ Status: Accepted
 - Matching in any order compares a request with up to every unused
   exchange; the cost grows with the script, which the 16 MiB budget bounds.
 - In any order, `Verdict.mismatched` can hold up to three entries for one
-  refused request, so a test that counts refused requests groups adjacent
-  entries sharing `actual` rather than counting entries.
+  refused request, so its length is not the number of refused requests.
+  Grouping adjacent entries by `actual` does not recover that number either:
+  two identical refused requests in a row produce adjacent entries with the
+  same `actual`. A test that needs the count counts the requests that failed
+  with `PlaybackMismatch`.
 
 ## Evidence
 
