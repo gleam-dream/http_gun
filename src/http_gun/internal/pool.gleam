@@ -1146,7 +1146,7 @@ fn admit_playback(state: State, p: Pending, replay: Replay) -> State {
       reject(p, error.PlaybackExhausted)
       refuse(note_exhausted(replay, policy, p))
     }
-    [#(first, next), ..], _ -> {
+    [#(first, next), ..rest], _ -> {
       // In order only the next exchange is a candidate; in any order every
       // unused one is, and the first in script order that matches wins.
       let candidates = case replay.order {
@@ -1207,9 +1207,13 @@ fn admit_playback(state: State, p: Pending, replay: Replay) -> State {
                 mode: Playback(
                   Replay(
                     ..replay,
-                    remaining: list.filter(remaining, fn(pair) {
-                      pair.0 != position
-                    }),
+                    // In order the used exchange is the head, so the rest
+                    // is the tail; in any order it is removed by position.
+                    remaining: case replay.order {
+                      script.InOrder -> rest
+                      script.AnyOrder ->
+                        list.filter(remaining, fn(pair) { pair.0 != position })
+                    },
                   ),
                 ),
                 owners: dict.insert(
