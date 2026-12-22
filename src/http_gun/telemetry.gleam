@@ -48,6 +48,7 @@
 
 import gleam/dynamic
 import gleam/dynamic/decode
+import gleam/list
 import gleam/option.{type Option}
 import sinal
 import sinal/correlation.{type Correlation}
@@ -210,18 +211,23 @@ fn encode_milestone(stage: Milestone) -> #(String, Int) {
   }
 }
 
+// The milestones that carry no number of their own.
+const plain_milestones = [
+  AdmissionEntered,
+  AdmissionWaiting,
+  AdmissionGranted,
+  GunCallReturned,
+  HttpTerminated(Complete),
+  HttpTerminated(LocallyCancelled),
+  HttpTerminated(DeadlineExpired),
+  HttpTerminated(Failed),
+]
+
 fn parse_milestone(value: #(String, Int)) -> Result(Milestone, Nil) {
   case value {
-    #("admission_entered", 0) -> Ok(AdmissionEntered)
-    #("admission_waiting", 0) -> Ok(AdmissionWaiting)
-    #("admission_granted", 0) -> Ok(AdmissionGranted)
-    #("gun_call_returned", 0) -> Ok(GunCallReturned)
     #("response_headers", status) if status >= 100 && status <= 999 ->
       Ok(ResponseHeaders(status))
-    #("complete", 0) -> Ok(HttpTerminated(Complete))
-    #("locally_cancelled", 0) -> Ok(HttpTerminated(LocallyCancelled))
-    #("deadline_expired", 0) -> Ok(HttpTerminated(DeadlineExpired))
-    #("failed", 0) -> Ok(HttpTerminated(Failed))
-    _ -> Error(Nil)
+    _ ->
+      list.find(plain_milestones, fn(stage) { encode_milestone(stage) == value })
   }
 }

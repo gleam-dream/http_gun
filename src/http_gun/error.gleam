@@ -279,7 +279,11 @@ pub fn is_retryable(failure: Failure, idempotent idempotent: Bool) -> Bool {
 /// `"connection_failed.connection_refused"` or
 /// `"limit_exceeded.response_body_bytes"`. `decoder` reads it back.
 pub fn name(failure: Failure) -> String {
-  case failure.reason {
+  reason_name(failure.reason)
+}
+
+fn reason_name(reason: Reason) -> String {
+  case reason {
     InvalidRequest(problem) -> "invalid_request." <> problem_tag(problem)
     ClientClosed -> "client_closed"
     AdmissionFull -> "admission_full"
@@ -441,32 +445,38 @@ fn parse_name(
   }
   case head, tail {
     "invalid_request", tag -> result.map(parse_problem(tag), InvalidRequest)
-    "client_closed", "" -> Ok(ClientClosed)
-    "admission_full", "" -> Ok(AdmissionFull)
-    "pool_timeout", "" -> Ok(PoolTimeout)
     "destination_rejected", tag ->
       result.map(parse_rejection(tag), DestinationRejected)
-    "view_destination_required", "" -> Ok(ViewDestinationRequired)
-    "resolution_failed", "" -> Ok(ResolutionFailed)
-    "connect_timeout", "" -> Ok(ConnectTimeout)
     "connection_failed", tag -> result.map(parse_cause(tag), ConnectionFailed)
     "request_failed", tag -> result.map(parse_cause(tag), RequestFailed)
-    "deadline_exceeded", "" -> Ok(DeadlineExceeded)
-    "idle_timeout", "" -> Ok(IdleTimeout)
-    "read_conflict", "" -> Ok(ReadConflict)
-    "wrong_owner", "" -> Ok(WrongOwner)
-    "closed", "" -> Ok(Closed)
-    "cancelled", "" -> Ok(Cancelled)
     "limit_exceeded", tag if limit >= 0 && observed >= 0 ->
       result.map(parse_limit(tag), fn(kind) {
         LimitExceeded(kind, limit, observed)
       })
     "playback_mismatch", "" if position >= 0 -> Ok(PlaybackMismatch(position))
-    "playback_exhausted", "" -> Ok(PlaybackExhausted)
-    "recording_closed", "" -> Ok(RecordingClosed)
+    _, "" ->
+      list.find(plain_reasons, fn(reason) { reason_name(reason) == head })
     _, _ -> Error(Nil)
   }
 }
+
+// The reasons whose name is all there is to store.
+const plain_reasons = [
+  ClientClosed,
+  AdmissionFull,
+  PoolTimeout,
+  ViewDestinationRequired,
+  ResolutionFailed,
+  ConnectTimeout,
+  DeadlineExceeded,
+  IdleTimeout,
+  ReadConflict,
+  WrongOwner,
+  Closed,
+  Cancelled,
+  PlaybackExhausted,
+  RecordingClosed,
+]
 
 fn evidence_tag(evidence: Evidence) -> String {
   case evidence {
@@ -513,6 +523,18 @@ fn describe_problem(problem: RequestProblem) -> String {
   }
 }
 
+const rejections = [
+  destination.HostNotAllowed,
+  destination.AddressRefused(destination.Public),
+  destination.AddressRefused(destination.Loopback),
+  destination.AddressRefused(destination.Private),
+  destination.AddressRefused(destination.Reserved),
+  destination.PlaintextRefused(destination.Public),
+  destination.PlaintextRefused(destination.Loopback),
+  destination.PlaintextRefused(destination.Private),
+  destination.PlaintextRefused(destination.Reserved),
+]
+
 fn rejection_tag(rejection: destination.Rejection) -> String {
   case rejection {
     destination.HostNotAllowed -> "host_not_allowed"
@@ -531,20 +553,7 @@ fn class_tag(class: destination.Class) -> String {
 }
 
 fn parse_rejection(tag: String) -> Result(destination.Rejection, Nil) {
-  case tag {
-    "host_not_allowed" -> Ok(destination.HostNotAllowed)
-    "public" -> Ok(destination.AddressRefused(destination.Public))
-    "loopback" -> Ok(destination.AddressRefused(destination.Loopback))
-    "private" -> Ok(destination.AddressRefused(destination.Private))
-    "reserved" -> Ok(destination.AddressRefused(destination.Reserved))
-    "plaintext_public" -> Ok(destination.PlaintextRefused(destination.Public))
-    "plaintext_loopback" ->
-      Ok(destination.PlaintextRefused(destination.Loopback))
-    "plaintext_private" -> Ok(destination.PlaintextRefused(destination.Private))
-    "plaintext_reserved" ->
-      Ok(destination.PlaintextRefused(destination.Reserved))
-    _ -> Error(Nil)
-  }
+  list.find(rejections, fn(rejection) { rejection_tag(rejection) == tag })
 }
 
 fn describe_rejection(rejection: destination.Rejection) -> String {
