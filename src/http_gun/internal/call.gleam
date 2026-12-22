@@ -37,6 +37,21 @@ pub fn receive_until(
 
 const longest_step = 86_400_000
 
+/// Send `message` to `subject` at the monotonic time `at`, in milliseconds,
+/// or at once when that has passed. A view, a read or a recording may name a
+/// time further away than an Erlang timer accepts, some three centuries, so
+/// the timer is set for a century at most.
+pub fn send_at(
+  subject: process.Subject(message),
+  at: Int,
+  message: message,
+) -> process.Timer {
+  let delay = int.clamp(at - bridge.now(), min: 0, max: century)
+  process.send_after(subject, delay, message)
+}
+
+const century = 3_155_760_000_000
+
 /// Why a call ended without its reply.
 pub type Unanswered {
   /// The process was not registered, or was already dead when monitored.

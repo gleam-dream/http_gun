@@ -26,10 +26,6 @@ import http_gun/internal/script
 import http_gun/internal/settings
 import http_gun/telemetry
 
-// A century in milliseconds. Erlang refuses a timer some three centuries away,
-// and the refusal would stop the whole client.
-const longest_timer = 3_155_760_000_000
-
 pub opaque type Body {
   Body(
     subject: process.Subject(Message),
@@ -324,12 +320,7 @@ pub fn start(
       Script(reply) -> Ok(#(Scripted(script_steps(reply)), settings.Offline))
     })
     process.send(subject, Advance)
-    let deadline_timer =
-      Some(process.send_after(
-        subject,
-        int.clamp(timing.deadline - bridge.now(), min: 0, max: longest_timer),
-        Deadline,
-      ))
+    let deadline_timer = Some(call.send_at(subject, timing.deadline, Deadline))
     let state =
       State(
         subject:,
@@ -564,13 +555,7 @@ fn read_request(
         _ -> {
           let id = reference.new()
           let timer =
-            option.map(until, fn(at) {
-              process.send_after(
-                state.subject,
-                int.max(0, at - bridge.now()),
-                WaitExpired(id),
-              )
-            })
+            option.map(until, call.send_at(state.subject, _, WaitExpired(id)))
           deliver(
             State(
               ..state,
@@ -950,12 +935,7 @@ fn arm_idle(state: State) -> State {
   case state.idle, state.idle_ref, demand_outstanding(state) {
     settings.Within(ms), None, True -> {
       let id = reference.new()
-      let _ =
-        process.send_after(
-          state.subject,
-          int.max(0, state.activity + ms - bridge.now()),
-          IdleExpired(id),
-        )
+      let _ = call.send_at(state.subject, state.activity + ms, IdleExpired(id))
       State(..state, idle_ref: Some(id))
     }
     _, Some(_), False -> State(..state, idle_ref: None)
