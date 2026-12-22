@@ -3,30 +3,15 @@
 
 import gleam/erlang/process
 import gleam/http/request
-import gleam/int
 import gleam/list
 import gleeunit/should
 import http_gun
 import http_gun/config
 import http_gun/error
-
-@external(erlang, "http_gun_test_server", "serve")
-fn serve(bytes: BitArray) -> Int
-
-@external(erlang, "http_gun_test_server", "gated")
-fn gated() -> #(Int, process.Pid)
-
-@external(erlang, "http_gun_test_server", "await_request")
-fn await_request(server: process.Pid) -> Nil
+import http_gun_support.{await_request, gated, req, serve}
 
 @external(erlang, "http_gun_owner_fault_test_ffi", "monitored_by")
 fn monitored_by(pid: process.Pid) -> List(process.Pid)
-
-fn req(port: Int) -> request.Request(BitArray) {
-  let assert Ok(req) =
-    request.to("http://localhost:" <> int.to_string(port) <> "/")
-  request.set_body(req, <<>>)
-}
 
 // Run `send` in its own process so a caller that never returns fails the
 // test instead of hanging it.

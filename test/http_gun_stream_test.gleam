@@ -1,6 +1,4 @@
 import gleam/erlang/process
-import gleam/http/request
-import gleam/int
 import gleam/option.{None, Some}
 import gleam/otp/static_supervisor
 import gleam/result
@@ -10,24 +8,12 @@ import http_gun
 import http_gun/body
 import http_gun/config
 import http_gun/error
-
-@external(erlang, "http_gun_test_server", "controlled")
-fn controlled() -> #(Int, process.Pid)
-
-@external(erlang, "http_gun_test_server", "send_control")
-fn emit(server: process.Pid, bytes: BitArray) -> Nil
-
-@external(erlang, "http_gun_test_server", "await_closed")
-fn closed(server: process.Pid) -> Bool
+import http_gun_support.{
+  await_closed as closed, controlled, local_config, req, send_control as emit,
+}
 
 @external(erlang, "http_gun_measure_ffi", "now")
 fn now_us() -> Int
-
-fn req(port: Int) -> request.Request(BitArray) {
-  let assert Ok(req) =
-    request.to("http://localhost:" <> int.to_string(port) <> "/")
-  request.set_body(req, <<>>)
-}
 
 fn reason_and_evidence(
   outcome: Result(a, error.Failure),
@@ -297,11 +283,6 @@ pub fn fallible_scope_success_and_exception_cleanup_test() {
   |> should.be_true
   closed(server) |> should.be_true
   http_gun.stop(client)
-}
-
-// These exercises connect only to explicitly permitted local test servers.
-fn local_config() -> config.Config {
-  config.default() |> config.allow_loopback
 }
 
 @external(erlang, "http_gun_test_server", "closing_stream")

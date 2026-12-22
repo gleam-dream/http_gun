@@ -11,13 +11,11 @@ import gleeunit/should
 import http_gun
 import http_gun/config
 import http_gun/error
+import http_gun_support.{local_config, persistent, req, serve, start as server}
 
 pub fn main() {
   gleeunit.main()
 }
-
-@external(erlang, "http_gun_test_server", "start")
-fn server() -> Int
 
 pub fn real_binary_request_test() {
   let port = server()
@@ -28,15 +26,6 @@ pub fn real_binary_request_test() {
   received.response.status |> should.equal(201)
   received.response.body |> should.equal(<<0, 255, 128>>)
   let _ = http_gun.stop(client)
-}
-
-@external(erlang, "http_gun_test_server", "serve")
-fn serve(bytes: BitArray) -> Int
-
-fn req(port: Int) -> request.Request(BitArray) {
-  let assert Ok(value) =
-    request.to("http://localhost:" <> int.to_string(port) <> "/")
-  request.set_body(value, <<>>)
 }
 
 pub fn final_headers_duplicates_and_trailers_test() {
@@ -101,9 +90,6 @@ pub fn invalid_config_test() {
     ),
   )
 }
-
-@external(erlang, "http_gun_test_server", "persistent")
-fn persistent() -> Int
 
 pub fn batch_preserves_input_order_and_binary_bodies_test() {
   let port = persistent()
@@ -214,9 +200,4 @@ pub fn configured_header_count_above_gun_default_test() {
   let assert Ok(default_client) = http_gun.start(c)
   http_gun.send(default_client, req(serve(bytes))) |> should.be_error
   let _ = http_gun.stop(default_client)
-}
-
-// These exercises connect only to explicitly permitted local test servers.
-fn local_config() -> config.Config {
-  config.default() |> config.allow_loopback
 }

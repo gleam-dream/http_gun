@@ -21,6 +21,7 @@ import http_gun/error
 import http_gun/redaction
 import http_gun/telemetry
 import http_gun/testing
+import http_gun_support.{persistent, remove_fixture as remove, serve, temp_path}
 import simplifile
 import sinal
 import sinal/forwarder
@@ -209,9 +210,6 @@ pub fn redaction_headers_drops_a_configured_header_list_test() {
   |> should.equal([#("x-request-signature", "c"), #("accept", "d")])
 }
 
-@external(erlang, "http_gun_test_server", "persistent")
-fn persistent() -> Int
-
 @external(erlang, "erlang", "element")
 fn client_subject(index: Int, client: http_gun.Client) -> process.Subject(a)
 
@@ -307,15 +305,6 @@ pub fn encoded_and_parsed_cassettes_omit_credentials_test() {
   reply.response.body |> should.equal(<<1>>)
   http_gun.stop(client)
 }
-
-@external(erlang, "http_gun_test_server", "serve")
-fn serve(response: BitArray) -> Int
-
-@external(erlang, "http_gun_test_server", "temp_path")
-fn temp_path() -> String
-
-@external(erlang, "http_gun_test_server", "remove_fixture")
-fn remove(path: String) -> Nil
 
 pub fn live_recording_omits_credentials_and_configured_secrets_test() {
   let port =

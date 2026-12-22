@@ -11,6 +11,7 @@ import http_gun/cancellation
 import http_gun/config
 import http_gun/deadline
 import http_gun/error
+import http_gun_support.{local_config}
 
 @external(erlang, "http_gun_h2_server", "start")
 fn server() -> Int
@@ -418,9 +419,4 @@ pub fn cancellation_token_preserves_h2_sibling_and_connection_test() {
     |> should.equal(response_header(slow.headers, "x-connection"))
   })
   http_gun.stop(client)
-}
-
-// These exercises connect only to explicitly permitted local test servers.
-fn local_config() -> config.Config {
-  config.default() |> config.allow_loopback
 }

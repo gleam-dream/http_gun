@@ -13,9 +13,7 @@ import http_gun/cancellation
 import http_gun/config
 import http_gun/deadline
 import http_gun/error
-
-@external(erlang, "http_gun_test_server", "serve")
-fn serve(bytes: BitArray) -> Int
+import http_gun_support.{await_closed, await_request, controlled, serve}
 
 fn settings() -> config.Config {
   config.default()
@@ -205,15 +203,6 @@ pub fn pinned_ip_keeps_original_http_authority_test() {
   |> should.equal(bit_array.from_string("[::1]:" <> int.to_string(port)))
   http_gun.stop(client)
 }
-
-@external(erlang, "http_gun_test_server", "controlled")
-fn controlled() -> #(Int, process.Pid)
-
-@external(erlang, "http_gun_test_server", "await_request")
-fn await_request(server: process.Pid) -> Nil
-
-@external(erlang, "http_gun_test_server", "await_closed")
-fn await_closed(server: process.Pid) -> Bool
 
 pub fn cancellation_and_body_deadline_leave_long_lived_caller_clean_test() {
   list.each([True, False], fn(cancel) {

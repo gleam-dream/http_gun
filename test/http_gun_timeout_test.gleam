@@ -9,9 +9,7 @@ import http_gun
 import http_gun/config
 import http_gun/destination
 import http_gun/error
-
-@external(erlang, "http_gun_test_server", "persistent")
-fn persistent() -> Int
+import http_gun_support.{persistent}
 
 @external(erlang, "http_gun_ffi", "now")
 fn now() -> Int

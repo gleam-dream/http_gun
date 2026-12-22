@@ -15,6 +15,10 @@ import http_gun/deadline
 import http_gun/error
 import http_gun/redaction
 import http_gun/testing
+import http_gun_support.{
+  await_closed as closed, await_request, controlled, gated, local_config,
+  send_control,
+}
 
 pub fn expired_deadline_refuses_before_submission_test() {
   let assert Ok(client) = http_gun.start(local_config())
@@ -144,15 +148,6 @@ pub fn negative_collect_limit_is_rejected_before_submission_test() {
   http_gun.stop(client)
 }
 
-@external(erlang, "http_gun_test_server", "gated")
-fn gated() -> #(Int, process.Pid)
-
-@external(erlang, "http_gun_test_server", "await_request")
-fn await_request(server: process.Pid) -> Nil
-
-@external(erlang, "http_gun_test_server", "await_closed")
-fn closed(server: process.Pid) -> Bool
-
 fn req(port: Int) -> request.Request(BitArray) {
   request.new()
   |> request.set_scheme(http.Http)
@@ -182,9 +177,6 @@ pub fn token_cancels_before_headers_without_killing_caller_test() {
   })
   http_gun.stop(client)
 }
-
-@external(erlang, "http_gun_test_server", "controlled")
-fn controlled() -> #(Int, process.Pid)
 
 pub fn queued_cancellation_removes_waiter_without_submission_test() {
   let #(port, server) = controlled()
@@ -256,9 +248,6 @@ pub fn cancellation_during_tls_setup_releases_connection_reservation_test() {
   })
   http_gun.stop(client)
 }
-
-@external(erlang, "http_gun_test_server", "send_control")
-fn send_control(server: process.Pid, bytes: BitArray) -> Nil
 
 @external(erlang, "http_gun_ffi", "now")
 fn now() -> Int
@@ -409,9 +398,4 @@ fn playback(
   settings: config.Config,
 ) -> Result(http_gun.Client, http_gun.StartError) {
   testing.playback(testing.script(exchanges), settings)
-}
-
-// These exercises connect only to explicitly permitted local test servers.
-fn local_config() -> config.Config {
-  config.default() |> config.allow_loopback
 }

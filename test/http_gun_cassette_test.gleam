@@ -17,6 +17,7 @@ import http_gun/config
 import http_gun/error
 import http_gun/redaction
 import http_gun/testing
+import http_gun_support.{remove_fixture as remove}
 
 fn req() -> request.Request(BitArray) {
   let assert Ok(req) = request.to("http://offline.invalid/test?q=one")
@@ -260,9 +261,6 @@ fn store(contents: String) -> String
 
 @external(erlang, "http_gun_scope_test_ffi", "fixture")
 fn store_bytes(contents: BitArray) -> String
-
-@external(erlang, "http_gun_scope_test_ffi", "remove")
-fn remove(path: String) -> Nil
 
 pub fn real_disk_offline_and_header_matching_test() {
   let expected =

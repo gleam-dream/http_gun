@@ -13,11 +13,11 @@ import http_gun/config
 import http_gun/destination
 import http_gun/error
 import http_gun/testing
+import http_gun_support.{
+  local_config, persistent as server, remove_fixture, temp_path,
+}
 
 type Listener
-
-@external(erlang, "http_gun_test_server", "persistent")
-fn server() -> Int
 
 fn rejected(rejection: destination.Rejection) -> error.Failure {
   error.new(error.DestinationRejected(rejection), error.NotSent)
@@ -115,10 +115,6 @@ fn local_request(port: Int, host: String) -> request.Request(BitArray) {
   |> request.set_host(host)
   |> request.set_port(port)
   |> request.set_body(<<>>)
-}
-
-fn local_config() -> config.Config {
-  config.default() |> config.allow_loopback
 }
 
 type Counter
@@ -481,12 +477,6 @@ pub fn throwing_resolver_is_typed_and_does_not_kill_pool_test() {
   reply.response.status |> should.equal(200)
   http_gun.stop(client)
 }
-
-@external(erlang, "http_gun_test_server", "temp_path")
-fn temp_path() -> String
-
-@external(erlang, "http_gun_test_server", "remove_fixture")
-fn remove_fixture(path: String) -> Nil
 
 pub fn recording_enforces_destination_and_offline_modes_never_resolve_test() {
   let settings =

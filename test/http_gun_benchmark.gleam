@@ -13,6 +13,7 @@ import gleam/time/duration
 import http_gun
 import http_gun/body
 import http_gun/config
+import http_gun_support.{local_config, persistent as h1}
 
 @external(erlang, "http_gun_measure_ffi", "now")
 fn now() -> Int
@@ -28,9 +29,6 @@ fn pause(ms: Int) -> Nil
 
 @external(erlang, "http_gun_measure_ffi", "large")
 fn large(bytes: Int) -> Int
-
-@external(erlang, "http_gun_test_server", "persistent")
-fn h1() -> Int
 
 @external(erlang, "http_gun_h2_server", "start")
 fn h2() -> Int
@@ -245,9 +243,4 @@ pub fn main() {
   large_stream(False)
   large_stream(True)
   mixed()
-}
-
-// These exercises connect only to explicitly permitted local test servers.
-fn local_config() -> config.Config {
-  config.default() |> config.allow_loopback
 }

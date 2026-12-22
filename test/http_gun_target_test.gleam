@@ -4,34 +4,19 @@
 import gleam/http
 import gleam/http/request
 import gleam/option.{Some}
-import gleam/result
 import gleam/time/duration
 import gleeunit/should
 import http_gun
 import http_gun/cassette
 import http_gun/config
 import http_gun/testing
-import simplifile
-
-// Converts a stored cassette to schema 3: parse, then encode.
-fn convert(
-  text: String,
-  max_bytes: Int,
-) -> Result(String, cassette.CassetteError) {
-  cassette.parse(text, max_bytes) |> result.map(cassette.encode)
+import http_gun_support.{
+  convert, remove_fixture as remove, serve, temp_path as path,
 }
-
-@external(erlang, "http_gun_test_server", "serve")
-fn serve(response: BitArray) -> Int
+import simplifile
 
 @external(erlang, "http_gun_destination_test_ffi", "echo_authority")
 fn echo_authority(ipv6: Bool) -> Int
-
-@external(erlang, "http_gun_test_server", "temp_path")
-fn path() -> String
-
-@external(erlang, "http_gun_test_server", "remove_fixture")
-fn remove(path: String) -> Nil
 
 fn settings() -> config.Config {
   config.default()
