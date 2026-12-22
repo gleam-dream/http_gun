@@ -30,10 +30,6 @@ fn req(port: Int) -> request.Request(BitArray) {
   |> request.set_body(<<>>)
 }
 
-pub fn main() {
-  let _ = dependency_header_limit_remains_typed_test()
-}
-
 pub fn dependency_header_limit_remains_typed_test() {
   let assert Ok(client) = http_gun.start(settings())
   let bytes =

@@ -16,16 +16,6 @@ import http_gun/testing
 
 type Listener
 
-pub fn main() {
-  let _ = default_refuses_loopback_before_connecting_test()
-  let _ = private_resolution_is_rejected_test()
-  let _ = pinned_tls_preserves_original_identity_test()
-  let _ = ip_literal_tls_checks_ip_san_test()
-  let _ = resolution_lifetime_cleanup_test()
-  let _ = slow_resolution_does_not_block_other_origins_test()
-  let _ = throwing_resolver_is_typed_and_does_not_kill_pool_test()
-}
-
 @external(erlang, "http_gun_test_server", "persistent")
 fn server() -> Int
 
