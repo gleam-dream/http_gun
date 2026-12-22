@@ -144,6 +144,13 @@ fn concurrent(tls: Bool, count: Int) {
   let elapsed = now() - started
   let sample = measured(sampler)
   let sockets = list.map(replies, fn(r) { r.1 }) |> list.unique |> list.length
+  // HTTP/2 shares one connection; HTTP/1 stays within the configured four.
+  let assert True =
+    sockets
+    <= case tls {
+      True -> 1
+      False -> 4
+    }
   emit(
     case tls {
       True -> "h2-concurrent"

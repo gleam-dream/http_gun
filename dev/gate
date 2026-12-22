@@ -17,7 +17,6 @@ if [ "$mode" = full ]; then
   python3 dev/nghttpd.py
   mkdir -p build/evidence
   gleam run -m http_gun_benchmark > build/evidence/load.jsonl
-  python3 dev/check_load.py build/evidence/load.jsonl
 elif [ "$mode" = soak ]; then
   python3 dev/nghttpd.py --soak-seconds 600
 fi
