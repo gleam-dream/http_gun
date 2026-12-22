@@ -22,8 +22,6 @@
       let
         pkgs = nixpkgs.legacyPackages.${system};
 
-        elixirPackage = pkgs.beam29Packages.elixir_1_20;
-
         treefmtEval = treefmt-nix.lib.evalModule pkgs {
           projectRootFile = "flake.nix";
           settings.global.excludes = [
@@ -36,10 +34,6 @@
           programs.gleam = {
             enable = true;
             package = pkgs.gleam;
-          };
-          programs.mix-format = {
-            enable = true;
-            package = elixirPackage;
           };
           programs.nixfmt.enable = true;
           programs.prettier.enable = true;
@@ -66,9 +60,7 @@
             gleam
             beam29Packages.erlang
             beam29Packages.rebar3
-            elixirPackage
             python3
-            ruff
             nghttp2
             openssl
             ripgrep
@@ -82,7 +74,6 @@
             beam28Packages.erlang
             beam28Packages.rebar3
             python3
-            ruff
             nghttp2
             openssl
             ripgrep
@@ -96,7 +87,6 @@
             beam27Packages.erlang
             beam27Packages.rebar3
             python3
-            ruff
             nghttp2
             openssl
             ripgrep
