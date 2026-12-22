@@ -26,6 +26,11 @@
   exchanges, so a test sees why none matched. The default order is
   unchanged, and cassettes do not store the setting. See ADR 0028.
 
+### Changed
+
+- A `close` token in a response's `Connection` header may have any whitespace
+  around it, not only spaces and tabs.
+
 ## 0.4.2 - 2026-12-09
 
 ### Added
