@@ -87,9 +87,6 @@ fn response_header(
   }
 }
 
-@external(erlang, "http_gun_h2_server", "controlled")
-fn controlled() -> Int
-
 @external(erlang, "http_gun_h2_server", "held")
 fn held() -> Int
 
@@ -134,7 +131,7 @@ fn await_connections(client: http_gun.Client, count: Int, tries: Int) -> Nil {
 }
 
 pub fn h2_window_credit_after_buffered_frames_test() {
-  let port = controlled()
+  let port = server()
   let config = settings()
   let assert Ok(client) = http_gun.start(config)
   let assert Ok(value) = http_gun.send(client, req(port, "/window-demand"))
