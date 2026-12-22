@@ -23,4 +23,3 @@
 
 - Gate implementation: `dev/gate`, `dev/isolated_gate.py`, `dev/matrix`, `dev/linux-gate`, `dev/check_results.py`, `dev/check_native.py`, `dev/check_downstream.py`, `.github/workflows/check.yml` and `.github/workflows/qualification.yml`.
 - The result checker rejects missing, empty, failed, skipped or ambiguous summaries and requires all eleven load workloads. Its controls and the gate's timeout control are exercised by `dev/test_gate.py`.
-- The batch scaling guard `5000 requests < 15 × 500-request median + 50 ms` was established with ADR 0003's scheduling correction. It adds no absolute latency promise.
