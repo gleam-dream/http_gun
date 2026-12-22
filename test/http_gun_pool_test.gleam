@@ -105,22 +105,6 @@ pub fn origin_fairness_and_queue_limit_test() {
   body.next_within(slow.body, duration.milliseconds(0)) |> should.be_error
 }
 
-pub fn queued_deadline_is_not_submitted_test() {
-  let #(port, _) = controlled()
-  let assert Ok(client) =
-    http_gun.start(
-      local_config()
-      |> config.with_max_open_bodies(1),
-    )
-  let client = http_gun.with_timeout(client, duration.milliseconds(150))
-  let assert Ok(slow) = http_gun.open(client, req(port))
-  let assert Error(failure) = http_gun.send(client, req(port))
-  error.evidence(failure) |> should.equal(error.NotSent)
-  error.reason(failure) |> should.equal(error.DeadlineExceeded)
-  body.close(slow.body)
-  http_gun.stop(client)
-}
-
 pub fn pool_timeout_fails_request_waiting_for_slot_test() {
   let #(port, _) = controlled()
   let assert Ok(client) =

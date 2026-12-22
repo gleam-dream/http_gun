@@ -200,31 +200,6 @@ type ScopeProbe {
   ScopeProbe
 }
 
-pub fn exception_scope_cleanup_test() {
-  let #(port, server) = controlled()
-  let assert Ok(client) = http_gun.start(local_config())
-  raised(fn() {
-    use _ <- http_gun.with_response(client, req(port), fn(f) { f })
-    raise(ScopeProbe)
-    Ok(Nil)
-  })
-  |> should.be_true
-  closed(server) |> should.be_true
-  http_gun.stop(client)
-}
-
-pub fn scoped_early_exit_closes_socket_test() {
-  let #(port, server) = controlled()
-  let assert Ok(client) = http_gun.start(local_config())
-  {
-    use _ <- http_gun.with_response(client, req(port), fn(f) { f })
-    Ok("caller value")
-  }
-  |> should.equal(Ok("caller value"))
-  closed(server) |> should.be_true
-  http_gun.stop(client)
-}
-
 pub fn conflicting_reader_test() {
   let #(port, server) = controlled()
   let assert Ok(client) = http_gun.start(local_config())

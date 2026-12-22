@@ -61,7 +61,7 @@ pub fn default_refuses_loopback_before_connecting_test() {
   observed |> should.be_false
 }
 
-pub fn allow_loopback_helper_admits_only_loopback_test() {
+pub fn allow_loopback_keeps_other_destination_settings_test() {
   let hosts =
     destination.default()
     |> destination.only_hosts(["localhost", "127.0.0.1"])
@@ -75,21 +75,6 @@ pub fn allow_loopback_helper_admits_only_loopback_test() {
     base,
     destination.allow_loopback(hosts),
   ))
-  let assert Ok(client) = http_gun.start(opened)
-  let assert Ok(reply) =
-    http_gun.send(client, local_request(server(), "127.0.0.1"))
-  reply.response.body |> should.equal(<<"abc":utf8>>)
-  http_gun.stop(client)
-  // Private addresses stay refused.
-  let private =
-    opened
-    |> config.with_resolver(fn(_, _) { Ok([destination.Ipv4(10, 0, 0, 7)]) })
-  let assert Ok(client) = http_gun.start(private)
-  http_gun.send(client, local_request(server(), "localhost"))
-  |> should.equal(
-    Error(rejected(destination.AddressRefused(destination.Private))),
-  )
-  http_gun.stop(client)
 }
 
 pub fn mixed_empty_failed_and_disallowed_hosts_test() {

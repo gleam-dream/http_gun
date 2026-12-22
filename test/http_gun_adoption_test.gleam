@@ -28,6 +28,8 @@ pub fn token_scope_preserves_callback_value_and_cancels_on_return_test() {
     request.new() |> request.set_body(<<>>),
   )
   |> should.equal(Error(error.new(error.Cancelled, error.NotSent)))
+  let assert Ok(stats) = http_gun.stats(client)
+  stats.connections |> should.equal(0)
   http_gun.stop(client)
 }
 

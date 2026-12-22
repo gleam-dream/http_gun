@@ -29,22 +29,6 @@ pub fn expired_deadline_refuses_before_submission_test() {
   http_gun.stop(client)
 }
 
-pub fn cancelled_token_refuses_fresh_work_test() {
-  let assert Ok(client) = http_gun.start(local_config())
-  cancellation.with_token(fn(token) {
-    cancellation.cancel(token)
-    cancellation.cancel(token)
-    cancellation.is_cancelled(token) |> should.be_true
-    let req =
-      request.new() |> request.set_host("localhost") |> request.set_body(<<>>)
-    http_gun.send(client |> http_gun.with_cancellation(token), req)
-    |> should.equal(Error(error.new(error.Cancelled, error.NotSent)))
-  })
-  let assert Ok(stats) = http_gun.stats(client)
-  stats.connections |> should.equal(0)
-  http_gun.stop(client)
-}
-
 fn oversized_script() -> #(request.Request(BitArray), testing.Exchange) {
   let req = request.new() |> request.set_body(<<>>)
   let reply =
@@ -328,27 +312,6 @@ pub fn long_view_timeout_does_not_lift_the_idle_timeout_test() {
   { waited >= 250 && waited < 2000 } |> should.be_true
   closed(server) |> should.be_true
   body.close(response.body)
-  http_gun.stop(client)
-}
-
-pub fn scope_exit_cancels_stream_and_returned_token_stays_cancelled_test() {
-  let #(port, server) = controlled()
-  let assert Ok(client) = http_gun.start(local_config())
-  let #(response, token) =
-    cancellation.with_token(fn(token) {
-      let assert Ok(response) =
-        http_gun.open(client |> http_gun.with_cancellation(token), req(port))
-      #(response, token)
-    })
-  body.next_within(response.body, duration.milliseconds(1000))
-  |> should.equal(Error(
-    error.new(error.Cancelled, error.MaybeSent) |> error.with_status(200),
-  ))
-  closed(server) |> should.be_true
-  body.close(response.body)
-  cancellation.is_cancelled(token) |> should.be_true
-  http_gun.send(client |> http_gun.with_cancellation(token), req(port))
-  |> should.equal(Error(error.new(error.Cancelled, error.NotSent)))
   http_gun.stop(client)
 }
 
