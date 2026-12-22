@@ -22,13 +22,13 @@ import http_gun/internal/call
 import http_gun/internal/lifecycle
 import http_gun/internal/observation as obs
 import http_gun/internal/owner
-import http_gun/internal/pending.{type Origin, type Pending, Origin, Pending}
+import http_gun/internal/pending.{type Pending, Pending}
 import http_gun/internal/preparation
 import http_gun/internal/recorder
 import http_gun/internal/resolution
 import http_gun/internal/script
 import http_gun/internal/settings.{type Settings}
-import http_gun/internal/target
+import http_gun/internal/target.{type Origin}
 import http_gun/internal/token
 import http_gun/redaction
 import http_gun/telemetry
@@ -440,14 +440,9 @@ fn start_with(
   |> actor.start
 }
 
-fn origin(req: request.Request(a)) -> Origin {
-  let #(host, port, tls) = target.origin(req)
-  Origin(host, port, tls)
-}
-
 fn validate_target(req: request.Request(BitArray)) -> Result(Origin, Failure) {
   target.check(req)
-  |> result.map(fn(_) { origin(req) })
+  |> result.map(fn(_) { target.origin(req) })
   |> result.map_error(fn(problem) {
     error.new(error.InvalidRequest(problem), NotSent)
   })
@@ -780,15 +775,7 @@ fn policies(state: State, p: Pending) -> List(destination.Policy) {
 }
 
 fn admit_live(state: State, p: Pending) -> Admission {
-  case
-    resolution.admit(
-      policies(state, p),
-      p.origin.host,
-      p.origin.port,
-      p.origin.tls,
-      [],
-    )
-  {
+  case resolution.admit(policies(state, p), p.origin, []) {
     Error(reason) -> {
       reject(p, reason)
       Taken(state)
@@ -811,13 +798,7 @@ fn admit_connection(state: State, p: Pending) -> Admission {
     Ok(connection) ->
       // A narrower view must admit every address the connection resolved.
       case
-        resolution.admit(
-          policies(state, p),
-          p.origin.host,
-          p.origin.port,
-          p.origin.tls,
-          connection.addresses,
-        )
+        resolution.admit(policies(state, p), p.origin, connection.addresses)
       {
         Error(reason) -> {
           reject(p, reason)
@@ -868,9 +849,7 @@ fn prepare(state: State, p: Pending) -> #(State, Pending) {
       process.self(),
       policies(state, p),
       state.config.resolver,
-      p.origin.host,
-      p.origin.port,
-      p.origin.tls,
+      p.origin,
       connect_until,
       fn(pid, result) { process.send(self, Resolved(pid, result)) },
     )
@@ -925,14 +904,7 @@ fn prepare_ahead(state: State, group: pending.Group) -> State {
           pending.unreserved(state.pending, group, room)
           |> list.filter(fn(p) {
             !list.any(p.cancellation, token.is_cancelled)
-            && resolution.admit(
-              policies(state, p),
-              origin.host,
-              origin.port,
-              origin.tls,
-              [],
-            )
-            == Ok(Nil)
+            && resolution.admit(policies(state, p), origin, []) == Ok(Nil)
           })
           |> list.fold(state, fn(state, p) {
             let #(state, p) = prepare(state, p)

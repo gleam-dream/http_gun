@@ -14,11 +14,8 @@ import http_gun/internal/lifecycle
 import http_gun/internal/owner
 import http_gun/internal/recorder
 import http_gun/internal/settings
+import http_gun/internal/target.{type Origin}
 import http_gun/internal/token
-
-pub type Origin {
-  Origin(host: String, port: Int, tls: Bool)
-}
 
 pub type Group {
   ForOrigin(Origin)
