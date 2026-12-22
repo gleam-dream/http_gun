@@ -1615,7 +1615,3 @@ fn checked(
       }
   }
 }
-
-pub fn with_correlation(client: Client, correlation: Correlation) -> Client {
-  Client(..client, view: View(..client.view, correlation: Some(correlation)))
-}
