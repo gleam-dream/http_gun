@@ -131,11 +131,6 @@ fn pem_snapshot(
 /// whole VM: any client with the same certificate chain can resume a session
 /// that another client's signer authenticated, without signing.
 ///
-/// One request can open more than one connection. An HTTP/2 connection admits
-/// no stream before the server's first SETTINGS, so a request that waits
-/// meanwhile opens further connections to the origin, up to the per-origin
-/// limit, and each of those handshakes signs.
-///
 /// `sign` runs in the OTP ssl process of that connection, not in the caller or
 /// the client pool, and may call another process, for example with
 /// `process.call`. The opening handshake runs under the client's connect
