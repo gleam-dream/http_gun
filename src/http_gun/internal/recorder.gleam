@@ -21,13 +21,8 @@ import http_gun/internal/observation as obs
 import http_gun/internal/script
 import http_gun/redaction.{type Redaction}
 
-pub type Replacement {
-  RefuseExisting
-  ReplaceExisting
-}
-
 pub type Options {
-  Options(max_bytes: Int, replacement: Replacement, redaction: Redaction)
+  Options(max_bytes: Int, replace: Bool, redaction: Redaction)
 }
 
 pub type CaptureError {
@@ -715,11 +710,7 @@ fn publish(state: Publication) -> Result(Nil, CaptureError) {
     |> result.map_error(file_error),
   )
   use Nil <- result.try(
-    file.publish(
-      output,
-      state.destination,
-      state.options.replacement == ReplaceExisting,
-    )
+    file.publish(output, state.destination, state.options.replace)
     |> result.map_error(file_error),
   )
   file.remove_staging(state.directory)

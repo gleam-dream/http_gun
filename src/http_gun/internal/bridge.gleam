@@ -49,15 +49,10 @@ pub fn open(
   cipher_suites: settings.CipherSuites,
   identity: option.Option(client_identity.Identity),
   connect_timeout: Int,
-  send_timeout: SendTimeout,
+  // The socket write stall bound: the idle timeout.
+  send_timeout: settings.Bound,
   header_count: Int,
 ) -> Result(Pid, error.TransportCause)
-
-/// The socket write stall bound: the idle timeout, or none.
-pub type SendTimeout {
-  SendWithin(Int)
-  SendUnbounded
-}
 
 @external(erlang, "http_gun_ffi", "request")
 pub fn request(

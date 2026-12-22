@@ -32,7 +32,8 @@ pub type Negotiated {
   Offline
 }
 
-/// A duration in milliseconds, or no bound.
+/// A duration in milliseconds, or no bound. http_gun_ffi:open/11 matches
+/// these constructors.
 pub type Bound {
   Within(Int)
   Unbounded

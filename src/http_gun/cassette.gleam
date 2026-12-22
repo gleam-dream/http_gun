@@ -250,10 +250,7 @@ pub fn record(
       path,
       recorder.Options(
         max_bytes: options.max_bytes,
-        replacement: case options.replace {
-          True -> recorder.ReplaceExisting
-          False -> recorder.RefuseExisting
-        },
+        replace: options.replace,
         redaction: settings.redaction,
       ),
     )

@@ -133,12 +133,8 @@ fn keep(replay: Replay, kept: List(a), add: fn() -> Replay) -> Replay {
 }
 
 /// Start playback with every exchange unused and nothing reported.
-pub fn playback(
-  exchanges: List(script.Exchange),
-  matching: script.Matching,
-  order: script.Order,
-  at_end: script.AtEnd,
-) -> Mode {
+pub fn playback(script: script.Script) -> Mode {
+  let script.Script(exchanges:, matching:, order:, at_end:) = script
   let indexed = list.index_map(exchanges, fn(exchange, at) { #(at, exchange) })
   let cycle = case at_end, indexed {
     script.StartAgain, [_, ..] -> Repeating(indexed, False)
@@ -1523,10 +1519,7 @@ fn resolved(
               state.config.cipher_suites,
               state.config.client_identity,
               int.max(1, connection.connect_until - bridge.now()),
-              case state.config.idle_timeout {
-                settings.Within(ms) -> bridge.SendWithin(ms)
-                settings.Unbounded -> bridge.SendUnbounded
-              },
+              state.config.idle_timeout,
               state.config.limits.header_count,
             )
           {
