@@ -6,7 +6,7 @@
 
 - Use one operation entry point each for send, open, scoped response and batch. Per-call choices are pure views over one shared client.
 - Use opaque caller-built Config, Policy, Redaction and RecordOptions with value-first setters. Validate complete Config before startup.
-- A view's timeout or deadline replaces the startup request timeout. With both supplied, the earlier applies. Separate connect, pool and idle bounds remain independent.
+- A view's timeout or deadline replaces the default 30-second request timeout. With both supplied, the earlier applies. Separate connect, pool and idle bounds remain independent.
 - Public timeout/deadline/wait inputs use Duration, converted to whole milliseconds with a sub-millisecond remainder rounded away from zero.
 
 ## Rationale and alternatives
@@ -19,5 +19,5 @@
 ## Evidence
 
 - `e55fa1d` (2026-10-02) records the release facade redesign. `dcfbc07` (2026-10-03) records Duration adoption. `4a6eeb0` records correlation reading and narrowing-view selection.
-- Current contracts: `src/http_gun.gleam`, `src/http_gun/config.gleam`, `internal/settings.gleam`, `internal/pool.gleam:effective_deadline`; external consumer: `examples/ordinary/src/http_gun_consumer.gleam`.
-- Recorded owner decisions and alternatives came from oversight's release API HTTPGUN-R1–R10 and DECISIONS, plus local docs/DESIGN.md. Never-published request-option APIs and schema migration guides are retired; CHANGELOG retains the actual public-change history.
+- Current contracts: `src/http_gun.gleam`, `src/http_gun/config.gleam`, `internal/settings.gleam`, `internal/pool.gleam:deadline`; external consumer: `examples/ordinary/src/http_gun_consumer.gleam`.
+- Recorded owner decisions and alternatives came from oversight's release API HTTPGUN-R1–R10 and DECISIONS. CHANGELOG retains the public-change history.

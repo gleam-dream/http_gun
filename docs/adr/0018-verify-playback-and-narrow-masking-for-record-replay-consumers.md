@@ -104,8 +104,6 @@ Status: Accepted
 - Cleaning an old cassette does not withdraw a secret already published in
   it or in version-control history; the secret is rotated and any history
   rewrite is the consumer's.
-- The cassette text layout and the release version are open rulings in the
-  design's pending ledger.
 
 ## Evidence
 

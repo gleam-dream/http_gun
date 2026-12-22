@@ -2,13 +2,11 @@
 
 <a id="adr-0005"></a>
 
-> Note: [ADR 0019](0019-store-cassettes-as-readable-lines-in-schema-3.md) supersedes the schema marker in this record's first decision. The current schema is `http_gun: 3`, the only marker HTTP Gun writes and reads; schema 2 is retired. The rule that an unsupported version fails, with no legacy decoder or live fallback, still holds.
-
 > Note: [ADR 0028](0028-match-playback-by-request-on-request.md) adds an opt-in order, `testing.in_any_order`, in which a request takes the first unused exchange it matches. It never matches a used exchange again within a pass, so it keeps ordered repeated-request behavior; the default order is still this record's.
 
 ## Decision
 
-- Use one current schema marked `http_gun: 2`. Unsupported versions fail rather than entering a legacy decoder or live fallback.
+- Use one current schema, marked `http_gun: 3` since [ADR 0019](0019-store-cassettes-as-readable-lines-in-schema-3.md). Unsupported versions fail rather than entering a legacy decoder or live fallback.
 - Reserve exchange order before live work, write acknowledged fragments through one writer, and finalize only terminal reservations. Capture failures are independent from HTTP results.
 - Publish through a hard link when replacement is refused and rename when explicitly enabled. Stage beside the destination. Atomic visibility is the guarantee; power-loss durability is not.
 - Use file_streams for bounded raw input and exclusive writes, simplifile for permission/link/rename operations, and small missing-primitive FFI for unique candidates and nonrecursive cleanup.

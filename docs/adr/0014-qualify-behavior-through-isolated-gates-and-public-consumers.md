@@ -21,5 +21,4 @@
 
 ## Evidence
 
-- Gate implementation: `dev/gate`, `dev/isolated_gate.py`, `dev/matrix`, `dev/check_results.py`, `dev/check_native.py`, `dev/check_downstream.py`, `.github/workflows/check.yml` and `.github/workflows/qualification.yml`.
-- The result checker rejects missing, empty, failed, skipped or ambiguous summaries and requires all eleven load workloads. Its controls and the gate's timeout control are exercised by `dev/test_gate.py`.
+- Gate implementation: `dev/gate`, `dev/isolated_gate.py`, `dev/matrix`, `dev/check_downstream.py`, `.github/workflows/check.yml` and `.github/workflows/qualification.yml`.
