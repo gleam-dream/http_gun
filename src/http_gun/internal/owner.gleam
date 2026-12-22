@@ -14,6 +14,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/otp/actor
 import gleam/result
 import gleam/string
+import http_gun/cancellation
 import http_gun/destination
 import http_gun/error.{type Failure, MaybeSent, NotSent}
 import http_gun/internal/bridge
@@ -23,7 +24,6 @@ import http_gun/internal/observation as obs
 import http_gun/internal/recorder
 import http_gun/internal/script
 import http_gun/internal/settings
-import http_gun/internal/token
 import http_gun/telemetry
 
 // A century in milliseconds. Erlang refuses a timer some three centuries away,
@@ -284,7 +284,7 @@ pub fn start(
   release: fn(Released) -> Nil,
   closed: fn() -> Nil,
   capture: Option(recorder.Capture),
-  tokens: List(token.Token),
+  tokens: List(cancellation.Token),
   observation: lifecycle.Context,
 ) -> actor.StartResult(Body) {
   actor.new_with_initialiser(1000, fn(subject) {
@@ -347,7 +347,7 @@ pub fn start(
         idle: timing.idle,
         idle_ref: None,
         activity: bridge.now(),
-        cancellation_monitors: list.map(tokens, token.monitor),
+        cancellation_monitors: list.map(tokens, cancellation.monitor),
         limits:,
         phase: Opening(reply),
         status: None,
