@@ -792,7 +792,7 @@
         [`dev/check_downstream.py` explicitly selects current LLM Wire source and builds isolated copies of its local dependency closure. Credential names are excluded before reading or copying source, and no command runs in a sibling checkout. Output contains HTTP observations rather than a custom provenance receipt. This opt-in integration check stays outside ordinary validation.],
         [Local Erlang HTTP, H2 and TLS servers use the test certificates; `dev/ip-fixture` generates the IP-SAN case. `dev/nghttpd.py` drives the development nghttpd package for real peer-capacity and trailer checks and owns no provider semantics. A native connection-refusal regression waits for Gun to exit before installing a second monitor, so the monitor reports `noproc` while the preceding terminal event retains ConnectionRefused.],
         [`build/evidence` holds current runtime output. `docs/evidence` preserves the raw source, hash and measurement data that `docs/ORACLE.md` and `docs/BENCHMARKS.md` cite; those paths carry no design contract. `NOTICE`, dependency licenses and fixture attribution remain authoritative for source reuse.],
-        [`dev/convert_cassette.py` is an explicit offline schema-1-to-2 conversion tool; its output reaches schema 3 by parsing and encoding it on the conversion commit the changelog names. Runtime playback reads schema 3 only and never migrates or rerecords.],
+        [Runtime playback reads schema 3 only and never migrates or rerecords. The changelog names the commit that converts a schema 2 cassette.],
       )
     ])
     #subsection(title: "Comparison and benchmark method", [
