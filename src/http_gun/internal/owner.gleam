@@ -26,6 +26,10 @@ import http_gun/internal/settings
 import http_gun/internal/token
 import http_gun/telemetry
 
+// A century in milliseconds. Erlang refuses a timer some three centuries away,
+// and the refusal would stop the whole client.
+const longest_timer = 3_155_760_000_000
+
 pub opaque type Body {
   Body(
     subject: process.Subject(Message),
@@ -320,7 +324,12 @@ pub fn start(
       Script(reply) -> Ok(#(Scripted(script_steps(reply)), settings.Offline))
     })
     process.send(subject, Advance)
-    let deadline_timer = Some(deadline_timer(subject, timing.deadline))
+    let deadline_timer =
+      Some(process.send_after(
+        subject,
+        int.clamp(timing.deadline - bridge.now(), min: 0, max: longest_timer),
+        Deadline,
+      ))
     let state =
       State(
         subject:,
@@ -407,16 +416,6 @@ fn expired(state: State) -> Bool {
   bridge.now() >= state.deadline
 }
 
-// A timer delay is at most 2^32 - 1 ms, so a far deadline fires early and
-// is armed again.
-fn deadline_timer(subject: process.Subject(Message), at: Int) -> process.Timer {
-  process.send_after(
-    subject,
-    int.clamp(at - bridge.now(), min: 0, max: 86_400_000),
-    Deadline,
-  )
-}
-
 fn failure(state: State, reason: error.Reason) -> Failure {
   with_status(state, error.new(reason, MaybeSent))
 }
@@ -494,17 +493,7 @@ fn handle(state: State, message: Message) -> actor.Next(State, Message) {
               }
           }
       }
-    Deadline ->
-      case expired(state) {
-        True -> continue(deliver(state))
-        False ->
-          continue(
-            State(
-              ..state,
-              deadline_timer: Some(deadline_timer(state.subject, state.deadline)),
-            ),
-          )
-      }
+    Deadline -> continue(deliver(state))
     IdleExpired(id) ->
       case state.idle_ref, state.idle {
         Some(expected), settings.Within(ms) if id == expected -> {
