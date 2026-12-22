@@ -716,7 +716,7 @@
       ([Gun bindings], [Start/open/request/update_flow/cancel/close, supported info lookup and terminal event forwarding], [Asynchronous request submission; protocol choice; no replay; H1 state_name inspection; terminal cause sent to the original owner before Gun exits]),
       ([Event conversion], [Up/down/head/data/trailers/inform/upgrade/settings conversion to typed events], [Structured error shapes; H2 pseudo-header counting; initial capacity changes]),
       ([Runtime primitives], [Monotonic time, atomic batch counter, exception-safe scopes and address/DNS conversion, OTP PEM/DER identity admission and the signer adapter with its refusal flag], [VM-local clocks; whole-byte/IP conversion; narrow trusted boundaries]),
-      ([Filesystem primitives], [Unique directory candidate, empty-directory/direct-entry cleanup], [Exclusive creation remains in Gleam; nonrecursive best-effort removal]),
+      ([Filesystem primitives], [Unique directory candidate, direct-entry cleanup], [Exclusive creation remains in Gleam; nonrecursive best-effort removal]),
     ))
     #points(
       [No handwritten Erlang pool, body server, recorder server, DNS admission server or protocol parser exists. Native exception classification returns bounded recognized causes and UnknownTransport. Internal module visibility is documentation organization rather than an import-security boundary; opaque capability construction and actors enforce authority.],

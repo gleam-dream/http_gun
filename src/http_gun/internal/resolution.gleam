@@ -81,17 +81,10 @@ fn resolve(
       #(answer, Some(host))
     }
   }
-  use Nil <- result.try(case preparation.remaining(until) {
-    0 -> Error(error.DeadlineExceeded)
-    _ -> Ok(Nil)
-  })
-  use addresses <- result.try(
-    result.map_error(answer, fn(_) { error.ResolutionFailed }),
-  )
-  case addresses, preparation.remaining(until) {
-    _, 0 -> Error(error.DeadlineExceeded)
-    [], _ -> Error(error.ResolutionFailed)
-    [first, ..], _ -> {
+  case preparation.remaining(until), answer {
+    0, _ -> Error(error.DeadlineExceeded)
+    _, Error(Nil) | _, Ok([]) -> Error(error.ResolutionFailed)
+    _, Ok([first, ..] as addresses) -> {
       use Nil <- result.try(admit(policies, host, port, tls, addresses))
       Ok(Resolved(first, name, addresses))
     }

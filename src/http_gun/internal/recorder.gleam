@@ -192,7 +192,7 @@ pub fn start(
   case started {
     Ok(started) -> Ok(started.data)
     Error(_) -> {
-      file.remove_directory(directory)
+      file.remove_staging(directory)
       Error(Interrupted)
     }
   }
@@ -307,12 +307,7 @@ fn handle(state: State, message: Message) -> actor.Next(State, Message) {
     }
     Discard(reply) -> {
       let _ = break_session(state, Interrupted)
-      cleanup(Publication(
-        state.directory,
-        state.destination,
-        state.options,
-        state.count,
-      ))
+      file.remove_staging(state.directory)
       process.send(reply, Ok(Nil))
       actor.stop()
     }
@@ -727,7 +722,7 @@ fn publish(state: Publication) -> Result(Nil, CaptureError) {
     )
     |> result.map_error(file_error),
   )
-  cleanup(state)
+  file.remove_staging(state.directory)
   Ok(Nil)
 }
 
@@ -753,10 +748,6 @@ fn copy_exchanges(
       copy_exchanges(state, output, index + 1)
     }
   }
-}
-
-fn cleanup(state: Publication) -> Nil {
-  file.remove_staging(state.directory)
 }
 
 fn exchange_path(directory: String, id: Int) -> String {
