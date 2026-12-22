@@ -99,11 +99,3 @@ pub fn milliseconds(of: Duration) -> Int {
     False -> seconds * 1000 + { nanoseconds + 999_999 } / 1_000_000
   }
 }
-
-/// The absolute monotonic instant a bound ends, from `now`.
-pub fn until(bound: Bound, now: Int) -> Option(Int) {
-  case bound {
-    Within(ms) -> option.Some(now + ms)
-    Unbounded -> option.None
-  }
-}

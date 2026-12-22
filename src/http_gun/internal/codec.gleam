@@ -26,8 +26,6 @@ import http_gun/internal/script
 import http_gun/internal/target as target_rule
 import http_gun/redaction.{type Redaction}
 
-pub const version = 3
-
 pub type ParseError {
   Corrupt
   UnsupportedVersion(Int)

@@ -43,7 +43,8 @@ pub type Pending {
     policies: List(destination.Policy),
     monitor: process.Monitor,
     timer: process.Timer,
-    reservation: Option(process.Pid),
+    /// A connection is being prepared or checked on its behalf.
+    reserved: Bool,
     capture: Option(recorder.Capture),
     cancellation: List(token.Token),
     cancel_monitors: List(process.Monitor),
@@ -151,18 +152,18 @@ fn walk(
     None, _ | _, 0 -> list.reverse(acc)
     Some(id), _ -> {
       let assert Ok(entry) = dict.get(queue.entries, id)
-      case entry.value.reservation {
-        None -> walk(queue, entry.next, limit - 1, [entry.value, ..acc])
-        Some(_) -> walk(queue, entry.next, limit, acc)
+      case entry.value.reserved {
+        False -> walk(queue, entry.next, limit - 1, [entry.value, ..acc])
+        True -> walk(queue, entry.next, limit, acc)
       }
     }
   }
 }
 
 fn counted(p: Pending) -> Int {
-  case p.reservation {
-    None -> 1
-    Some(_) -> 0
+  case p.reserved {
+    False -> 1
+    True -> 0
   }
 }
 

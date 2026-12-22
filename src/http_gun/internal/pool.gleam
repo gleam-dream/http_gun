@@ -81,12 +81,7 @@ type Connection {
 }
 
 type Owned {
-  Owned(
-    pid: process.Pid,
-    body: owner.Body,
-    connection: Option(process.Pid),
-    released: Bool,
-  )
+  Owned(body: owner.Body, connection: Option(process.Pid), released: Bool)
 }
 
 pub type Mode {
@@ -920,7 +915,7 @@ fn prepare(state: State, p: Pending) -> #(State, Pending) {
       Connection(pid, p.origin, Resolving, 0, [], None, connect_until),
       ..state.connections
     ]),
-    Pending(..p, reservation: Some(pid), timer:),
+    Pending(..p, reserved: True, timer:),
   )
 }
 
@@ -999,7 +994,7 @@ fn admit_eligible(
             }
           }),
         ),
-        Pending(..p, reservation: Some(pid)),
+        Pending(..p, reserved: True),
       )
     }
     _ -> Taken(launch(state, p, connection))
@@ -1063,7 +1058,7 @@ fn launch(state: State, p: Pending, connection: Connection) -> State {
         owners: dict.insert(
           state.owners,
           started.pid,
-          Owned(started.pid, started.data, Some(connection.pid), False),
+          Owned(started.data, Some(connection.pid), False),
         ),
         connections: list.map(state.connections, fn(c) {
           case c.pid == connection.pid {
@@ -1219,7 +1214,7 @@ fn admit_playback(state: State, p: Pending, replay: Replay) -> State {
                 owners: dict.insert(
                   state.owners,
                   started.pid,
-                  Owned(started.pid, started.data, None, False),
+                  Owned(started.data, None, False),
                 ),
               )
             }
@@ -1380,7 +1375,7 @@ fn open_request(
           policies: view.policies,
           monitor: process.monitor(invocation.owner),
           timer:,
-          reservation: None,
+          reserved: False,
           capture:,
           cancellation: view.tokens,
           cancel_monitors: list.map(view.tokens, token.monitor),
@@ -1396,7 +1391,7 @@ fn open_request(
         Taken(next) -> actor.continue(next)
         Deferred(next, p) ->
           case
-            p.reservation == None
+            !p.reserved
             && pending.waiting(next.pending)
             >= state.config.limits.queued_requests
           {

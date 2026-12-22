@@ -197,10 +197,6 @@ pub fn protocol(body: Body) -> settings.Negotiated {
   body.protocol
 }
 
-pub fn status(body: Body) -> Int {
-  body.status
-}
-
 /// Collect up to `limit` body bytes. `truncate` keeps the first `limit`
 /// bytes on overflow instead of failing. `charge` is offered each chunk's
 /// size before it is kept; refusing closes the body and fails with the
@@ -430,7 +426,7 @@ fn optional_whitespace(value: BitArray) -> BitArray {
   }
 }
 
-pub fn authority(req: request.Request(a)) -> String {
+fn authority(req: request.Request(a)) -> String {
   let bare = bridge.unbracket(req.host)
   let host = case string.contains(bare, ":") {
     True -> "[" <> bare <> "]"
