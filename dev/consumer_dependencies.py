@@ -6,7 +6,6 @@ import os
 from pathlib import Path
 import re
 import shutil
-import subprocess
 import tomllib
 
 NATIVE = ("gun", "cowlib")
@@ -30,12 +29,6 @@ def prepare(consumer: Path, root: Path):
                 "[dependencies]\n", f"[dependencies]\n{constraint}\n", 1
             )
     manifest.write_text(text)
-    if os.environ.get("UPDATE_CONSUMER_LOCKS") == "1":
-        packages = tomllib.loads((root / "manifest.toml").read_text())["packages"]
-        git_packages = [p["name"] for p in packages if p["source"] == "git"]
-        if git_packages:
-            subprocess.run(["gleam", "clean"], cwd=consumer, check=True)
-            subprocess.run(["gleam", "update", *git_packages], cwd=consumer, check=True)
 
 
 def retain(consumer: Path, root: Path, label: str):

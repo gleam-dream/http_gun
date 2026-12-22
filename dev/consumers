@@ -24,25 +24,18 @@ compile_probe
 # Compile-time rejection from a separate package, never same-package visibility.
 for check in identity client body wrong_body recording deadline cancellation request_id config failure policy redaction; do
   case "$check" in
-    identity) source='import http_gun/client_identity\npub fn invalid() { client_identity.Identity }'; expected='Unknown module value';;
-    request_id) source='import http_gun/telemetry\npub fn invalid() { telemetry.RequestId("x") }'; expected='Unknown module value';;
-    client) source='import http_gun\npub fn invalid() { http_gun.Client }'; expected='Unknown module value';;
-    body) source='import http_gun/body\npub fn invalid() { body.Body }'; expected='Unknown module value';;
-    wrong_body) source='import http_gun\nimport gleam/http/request\npub fn invalid(client: http_gun.Client) { http_gun.send(client, request.new()) }'; expected='Type mismatch';;
-    deadline) source='import http_gun/deadline\npub fn invalid() { deadline.Deadline }'; expected='Unknown module value';;
-    cancellation) source='import http_gun/cancellation\npub fn invalid() { cancellation.Token }'; expected='Unknown module value';;
-    recording) source='import http_gun/cassette\npub fn invalid() { cassette.Recording }'; expected='Unknown module value';;
-    config) source='import http_gun/config\npub fn invalid() { config.Config }'; expected='Unknown module value';;
-    failure) source='import http_gun/error\npub fn invalid() { error.Failure }'; expected='Unknown module value';;
-    policy) source='import http_gun/destination\npub fn invalid() { destination.Policy }'; expected='Unknown module value';;
-    redaction) source='import http_gun/redaction\npub fn invalid() { redaction.Redaction }'; expected='Unknown module value';;
-  esac
-  case "$check" in
-    identity) symbol='Identity';;
-    request_id) symbol='RequestId';;
-    client) symbol='Client';; body) symbol='Body';; recording) symbol='Recording';;
-    deadline) symbol='Deadline';; cancellation) symbol='Token';; wrong_body) symbol='BitArray';;
-    config) symbol='Config';; failure) symbol='Failure';; policy) symbol='Policy';; redaction) symbol='Redaction';;
+    identity) source='import http_gun/client_identity\npub fn invalid() { client_identity.Identity }'; expected='Unknown module value' symbol='Identity';;
+    request_id) source='import http_gun/telemetry\npub fn invalid() { telemetry.RequestId("x") }'; expected='Unknown module value' symbol='RequestId';;
+    client) source='import http_gun\npub fn invalid() { http_gun.Client }'; expected='Unknown module value' symbol='Client';;
+    body) source='import http_gun/body\npub fn invalid() { body.Body }'; expected='Unknown module value' symbol='Body';;
+    wrong_body) source='import http_gun\nimport gleam/http/request\npub fn invalid(client: http_gun.Client) { http_gun.send(client, request.new()) }'; expected='Type mismatch' symbol='BitArray';;
+    deadline) source='import http_gun/deadline\npub fn invalid() { deadline.Deadline }'; expected='Unknown module value' symbol='Deadline';;
+    cancellation) source='import http_gun/cancellation\npub fn invalid() { cancellation.Token }'; expected='Unknown module value' symbol='Token';;
+    recording) source='import http_gun/cassette\npub fn invalid() { cassette.Recording }'; expected='Unknown module value' symbol='Recording';;
+    config) source='import http_gun/config\npub fn invalid() { config.Config }'; expected='Unknown module value' symbol='Config';;
+    failure) source='import http_gun/error\npub fn invalid() { error.Failure }'; expected='Unknown module value' symbol='Failure';;
+    policy) source='import http_gun/destination\npub fn invalid() { destination.Policy }'; expected='Unknown module value' symbol='Policy';;
+    redaction) source='import http_gun/redaction\npub fn invalid() { redaction.Redaction }'; expected='Unknown module value' symbol='Redaction';;
   esac
   printf '%b\n' "$source" > "$work/negative/src/probe.gleam"
   if compile_probe > "$work/rejected.log" 2>&1; then
