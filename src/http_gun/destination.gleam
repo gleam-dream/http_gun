@@ -294,7 +294,9 @@ fn parse_port(text: String) -> Result(Int, Nil) {
   }
 }
 
-fn unbracket(host: String) -> String {
+/// A host without the brackets of an IPv6 literal.
+@internal
+pub fn unbracket(host: String) -> String {
   case string.starts_with(host, "[") && string.ends_with(host, "]") {
     True -> host |> string.drop_start(1) |> string.drop_end(1)
     False -> host

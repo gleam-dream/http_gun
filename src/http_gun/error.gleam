@@ -404,19 +404,7 @@ pub fn decoder() -> decode.Decoder(Failure) {
     None,
     decode.int |> decode.map(Some),
   )
-  use headers <- decode.optional_field(
-    "headers",
-    [],
-    decode.list(
-      decode.list(decode.string)
-      |> decode.then(fn(pair) {
-        case pair {
-          [name, value] -> decode.success(#(name, value))
-          _ -> decode.failure(#("", ""), "[name, value]")
-        }
-      }),
-    ),
-  )
+  use headers <- decode.optional_field("headers", [], headers_decoder())
   use limit <- decode.optional_field("limit", -1, decode.int)
   use observed <- decode.optional_field("observed", -1, decode.int)
   use position <- decode.optional_field("position", -1, decode.int)
@@ -431,6 +419,18 @@ pub fn decoder() -> decode.Decoder(Failure) {
       decode.success(Failure(reason:, evidence:, status:, headers:))
     _, _ -> decode.failure(new(ClientClosed, NotSent), "http_gun failure")
   }
+}
+
+/// Headers stored as `[name, value]` pairs, in failures and in cassettes.
+@internal
+pub fn headers_decoder() -> decode.Decoder(List(#(String, String))) {
+  decode.list({
+    use pair <- decode.then(decode.list(decode.string))
+    case pair {
+      [name, value] -> decode.success(#(name, value))
+      _ -> decode.failure(#("", ""), "[name, value]")
+    }
+  })
 }
 
 fn parse_name(

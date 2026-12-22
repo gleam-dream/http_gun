@@ -1,18 +1,10 @@
 import gleam/dynamic.{type Dynamic}
 import gleam/erlang/process.{type Pid}
 import gleam/option
-import gleam/string
 import http_gun/client_identity
 import http_gun/destination
 import http_gun/error
 import http_gun/internal/settings.{type Negotiated, type Protocol, type Trust}
-
-pub fn unbracket(host: String) -> String {
-  case string.starts_with(host, "[") && string.ends_with(host, "]") {
-    True -> host |> string.drop_start(1) |> string.drop_end(1)
-    False -> host
-  }
-}
 
 pub type Family {
   Inet
@@ -89,6 +81,16 @@ pub fn close(connection: Pid) -> Nil
 // this synchronous Gun API inside a bounded preparation worker, not the pool.
 @external(erlang, "http_gun_ffi", "reusable")
 pub fn reusable(connection: Pid) -> Bool
+
+pub fn cancel_timer(timer: option.Option(process.Timer)) -> Nil {
+  case timer {
+    option.Some(timer) -> {
+      let _ = process.cancel_timer(timer)
+      Nil
+    }
+    option.None -> Nil
+  }
+}
 
 @external(erlang, "http_gun_ffi", "now")
 pub fn now() -> Int

@@ -113,12 +113,7 @@ pub fn response_head(status: Int, headers: List(#(String, String))) -> String {
 
 /// One chunk, led by its separator.
 pub fn chunk(first: Bool, bytes: BitArray) -> String {
-  case first {
-    True -> "\n"
-    False -> ",\n"
-  }
-  <> indent(10)
-  <> bytes_text(bytes, 10)
+  separator(first) <> indent(10) <> bytes_text(bytes, 10)
 }
 
 /// Closes the chunks, if `any`, writes the ending and closes the exchange.
@@ -282,7 +277,7 @@ fn exchange_decoder() -> decode.Decoder(script.Exchange) {
 fn request_decoder() -> decode.Decoder(request.Request(BitArray)) {
   let failed = request.set_body(request.new(), <<>>)
   use method <- decode.field("method", decode.string)
-  use headers <- decode.field("headers", headers_decoder())
+  use headers <- decode.field("headers", error.headers_decoder())
   use body <- decode.field("body", bytes_decoder())
   // The target is stored in fields, read back as stored.
   use scheme <- decode.field("scheme", decode.string)
@@ -322,17 +317,6 @@ fn request_decoder() -> decode.Decoder(request.Request(BitArray)) {
   }
 }
 
-fn headers_decoder() -> decode.Decoder(List(#(String, String))) {
-  let pair = {
-    use values <- decode.then(decode.list(decode.string))
-    case values {
-      [key, value] -> decode.success(#(key, value))
-      _ -> decode.failure(#("", ""), "header pair")
-    }
-  }
-  decode.list(pair)
-}
-
 // The first of text, base64 and lines that decodes.
 fn bytes_decoder() -> decode.Decoder(BitArray) {
   let base64 = {
@@ -369,7 +353,7 @@ fn reply_decoder() -> decode.Decoder(script.Reply) {
     }
     "response" -> {
       use status <- decode.field("status", decode.int)
-      use headers <- decode.field("headers", headers_decoder())
+      use headers <- decode.field("headers", error.headers_decoder())
       use chunks <- decode.field("chunks", decode.list(bytes_decoder()))
       use ending <- decode.field("ending", ending_decoder())
       case status >= 200 && status <= 599 {
@@ -385,7 +369,7 @@ fn ending_decoder() -> decode.Decoder(script.Ending) {
   use kind <- decode.field("kind", decode.string)
   case kind {
     "finished" -> {
-      use trailers <- decode.field("trailers", headers_decoder())
+      use trailers <- decode.field("trailers", error.headers_decoder())
       decode.success(script.Finished(trailers))
     }
     "aborted" -> {

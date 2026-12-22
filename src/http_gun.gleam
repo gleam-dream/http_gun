@@ -366,7 +366,7 @@ pub fn with_deadline(client: Client, deadline: deadline.Deadline) -> Client {
 /// sparse keepalives.
 pub fn with_idle_timeout(client: Client, timeout: config.Timeout) -> Client {
   use view <- change_view(client)
-  pool.View(..view, idle: Some(bound(timeout)))
+  pool.View(..view, idle: Some(config.bound(timeout)))
 }
 
 /// Replace this view's cancellation tokens with `token`. Unfinished requests
@@ -455,11 +455,4 @@ pub fn correlation(client: Client) -> Option(Correlation) {
 
 fn change_view(client: Client, change: fn(pool.View) -> pool.View) -> Client {
   pool.with_view(client, change(pool.view(client)))
-}
-
-fn bound(timeout: config.Timeout) -> settings.Bound {
-  case timeout {
-    config.After(timeout) -> settings.Within(settings.milliseconds(timeout))
-    config.Infinity -> settings.Unbounded
-  }
 }

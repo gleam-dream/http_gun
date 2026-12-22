@@ -147,7 +147,7 @@ pub fn start(
   use Nil <- result.try(
     case
       options.max_bytes >= envelope_bytes()
-      && options.max_bytes <= 16_777_216
+      && options.max_bytes <= script.max_bytes
       && destination != ""
     {
       True -> Ok(Nil)
@@ -691,13 +691,7 @@ fn clear_waiter(state: State) -> State {
     None -> state
     Some(waiter) -> {
       process.demonitor_process(waiter.monitor)
-      case waiter.timer {
-        Some(timer) -> {
-          let _ = process.cancel_timer(timer)
-          Nil
-        }
-        None -> Nil
-      }
+      bridge.cancel_timer(waiter.timer)
       State(..state, waiter: None)
     }
   }

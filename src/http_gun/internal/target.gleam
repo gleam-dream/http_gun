@@ -12,14 +12,14 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
+import http_gun/destination
 import http_gun/error.{type RequestProblem}
-import http_gun/internal/bridge
 
 /// The host, port and whether TLS is used, as a connection is keyed.
 pub fn origin(req: Request(a)) -> #(String, Int, Bool) {
   let tls = req.scheme == http.Https
   #(
-    bridge.unbracket(string.lowercase(req.host)),
+    destination.unbracket(string.lowercase(req.host)),
     case req.port {
       Some(port) -> port
       None ->

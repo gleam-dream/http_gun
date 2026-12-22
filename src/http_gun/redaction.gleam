@@ -110,7 +110,8 @@ const credential_headers = [
   "x-csrf-token",
 ]
 
-const credential_parameters = [
+// Secret as a query parameter and as a form or JSON body field.
+const credential_names = [
   "key",
   "api_key",
   "apikey",
@@ -126,17 +127,8 @@ const credential_parameters = [
   "x-goog-api-key",
   "x-amz-signature",
   "x-amz-credential",
-]
-
-const credential_fields = [
-  "client_secret",
-  "access_token",
-  "refresh_token",
-  "id_token",
-  "api_key",
   "password",
   "secret",
-  "token",
   "authorization",
 ]
 
@@ -155,7 +147,7 @@ const unparsable = "REDACTED-UNPARSABLE"
 pub fn default() -> Redaction {
   Redaction(
     headers: credential_headers,
-    names: add_names([], list.append(credential_parameters, credential_fields)),
+    names: add_names([], credential_names),
     body: None,
     request_body: None,
     kept_request_headers: None,
