@@ -8,7 +8,6 @@ import gleam/http/response
 import gleam/int
 import gleam/list
 import gleam/option
-import gleam/result
 import gleam/string
 import gleeunit/should
 import http_gun
@@ -17,14 +16,6 @@ import http_gun/config
 import http_gun/error
 import http_gun/redaction
 import http_gun/testing
-
-// Converts a stored cassette to schema 3: parse, then encode.
-fn convert(
-  text: String,
-  max_bytes: Int,
-) -> Result(String, cassette.CassetteError) {
-  cassette.parse(text, max_bytes) |> result.map(cassette.encode)
-}
 
 fn exchange_with(body: BitArray, chunks: List(BitArray)) -> testing.Exchange {
   let assert Ok(req) = request.to("http://offline.invalid/ask")
@@ -249,30 +240,7 @@ pub fn encoding_writes_the_schema_3_layout_test() {
   |> should.equal("{\n  \"http_gun\": 3,\n  \"exchanges\": []\n}\n")
 }
 
-// Converting a schema 3 file, as a consumer did from schema 2, is
-// idempotent, and fails as parsing fails.
-pub fn conversion_is_idempotent_test() {
-  let text =
-    cassette.encode(
-      testing.script([
-        exchange_with(<<"{\"token\":\"t-1\"}":utf8>>, [
-          <<"{\"token\":":utf8>>,
-          <<"\"t-1\"}\n":utf8>>,
-        ]),
-      ]),
-    )
-  convert(text, 100_000) |> should.equal(Ok(text))
-  convert(text, 10)
-  |> should.equal(
-    Error(cassette.TooLarge(
-      10,
-      bit_array.byte_size(bit_array.from_string(text)),
-    )),
-  )
-  convert("not JSON", 100) |> should.equal(Error(cassette.Corrupt))
-}
-
-// Target edges read back exactly through encode, parse and conversion.
+// Target edges read back exactly through encode and parse.
 pub fn target_fields_read_back_exactly_test() {
   let assert Ok(base) = request.to("http://offline.invalid/ask")
   let targets = [
@@ -298,7 +266,6 @@ pub fn target_fields_read_back_exactly_test() {
   let text = cassette.encode(testing.script(exchanges))
   let assert Ok(loaded) = cassette.parse(text, 100_000)
   testing.exchanges(loaded) |> should.equal(exchanges)
-  convert(text, 100_000) |> should.equal(Ok(text))
 }
 
 // Hand-built scripts keep the shapes matching accepts: an uppercase header

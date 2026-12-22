@@ -28,7 +28,6 @@ pub fn real_binary_request_test() {
   received.response.status |> should.equal(201)
   received.response.body |> should.equal(<<0, 255, 128>>)
   let _ = http_gun.stop(client)
-  bit_array.byte_size(received.response.body) |> should.equal(3)
 }
 
 @external(erlang, "http_gun_test_server", "serve")

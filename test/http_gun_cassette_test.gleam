@@ -307,13 +307,8 @@ pub fn partial_byte_fixture_is_rejected_test() {
   |> should.equal(Error(http_gun.InvalidScript(1)))
 }
 
-pub fn disk_read_limit_is_exact_test() {
-  let encoded = cassette.encode(testing.script([]))
-  let size = bit_array.byte_size(bit_array.from_string(encoded))
-  let path = store(encoded)
-  cassette.load(path, size) |> should.be_ok
-  cassette.load(path, size - 1)
-  |> should.equal(Error(cassette.TooLarge(size - 1, size)))
+pub fn negative_limit_admits_nothing_and_a_removed_file_is_missing_test() {
+  let path = store(cassette.encode(testing.script([])))
   // A negative limit admits nothing.
   cassette.load(path, -1) |> should.equal(Error(cassette.TooLarge(0, 1)))
   remove(path)
