@@ -231,17 +231,21 @@ pub fn a_timeout_above_the_maximum_is_described_test() {
 }
 
 /// Whether `run` returns, in a process whose loss with a failed client does
-/// not end the test.
+/// not end the test. The process says so itself: it may be gone before it is
+/// monitored, and its exit reason is then unknown.
 fn survives(run: fn() -> Nil) -> Bool {
-  let monitor = process.monitor(process.spawn_unlinked(run))
-  let assert Ok(down) =
+  let returned = process.new_subject()
+  let pid =
+    process.spawn_unlinked(fn() {
+      run()
+      process.send(returned, True)
+    })
+  let assert Ok(outcome) =
     process.new_selector()
-    |> process.select_specific_monitor(monitor, fn(down) { down })
+    |> process.select(returned)
+    |> process.select_specific_monitor(process.monitor(pid), fn(_) { False })
     |> process.selector_receive(5000)
-  case down {
-    process.ProcessDown(reason: process.Normal, ..) -> True
-    _ -> False
-  }
+  outcome
 }
 
 @external(erlang, "http_gun_reuse_test_server", "start")
