@@ -3,6 +3,7 @@
 import gleam/erlang/process
 import gleam/http/request
 import gleam/int
+import gleam/list
 import gleam/time/duration
 import gleeunit/should
 import http_gun
@@ -115,4 +116,24 @@ pub fn infinite_idle_timeout_is_explicit_and_valid_test() {
       )),
     ),
   )
+}
+
+// The first deadline lies past the 2^32 - 1 ms that `receive ... after`
+// accepts, the second (a thousand years) past what an Erlang timer accepts.
+pub fn timeouts_beyond_the_runtime_limits_complete_test() {
+  let assert Ok(client) =
+    http_gun.start(
+      config.default()
+      |> config.allow_loopback
+      |> config.with_resolver(slow_resolver(0)),
+    )
+  let port = persistent()
+  list.each([5_000_000_000, 31_557_600_000_000], fn(timeout) {
+    let assert Ok(reply) =
+      client
+      |> http_gun.with_timeout(duration.milliseconds(timeout))
+      |> http_gun.send(named(port))
+    reply.response.body |> should.equal(<<"abc":utf8>>)
+  })
+  http_gun.stop(client)
 }

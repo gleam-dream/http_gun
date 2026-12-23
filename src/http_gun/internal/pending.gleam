@@ -8,6 +8,7 @@ import gleam/http/request
 import gleam/http/response
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import http_gun/cancellation
 import http_gun/destination
 import http_gun/error.{type Failure}
 import http_gun/internal/lifecycle
@@ -15,7 +16,6 @@ import http_gun/internal/owner
 import http_gun/internal/recorder
 import http_gun/internal/settings
 import http_gun/internal/target.{type Origin}
-import http_gun/internal/token
 
 pub type Group {
   ForOrigin(Origin)
@@ -43,7 +43,7 @@ pub type Pending {
     /// A connection is being prepared or checked on its behalf.
     reserved: Bool,
     capture: Option(recorder.Capture),
-    cancellation: List(token.Token),
+    cancellation: List(cancellation.Token),
     cancel_monitors: List(process.Monitor),
     observation: lifecycle.Context,
   )

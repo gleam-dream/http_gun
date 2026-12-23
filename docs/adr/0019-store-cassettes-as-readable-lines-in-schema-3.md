@@ -57,7 +57,7 @@ Status: Accepted
   An older decoder takes the first kind it knows and reports Corrupt when it
   finds none, so a new kind would be misread or reported as corrupt rather
   than as an unsupported version; such an addition would be schema 4, read
-  alongside 2 and 3.
+  alongside 3.
   The verbatim and indented kinds are worth reconsidering only if a
   re-record shows a prompt change or a changed answer as one changed body
   line; a cheaper path for requests is then for the model library to send
@@ -103,14 +103,12 @@ Status: Accepted
   hold: credential response or trailer headers, failure headers and
   credential fields in response bodies (`testing.exchange` already redacts
   the request). A caller who wants them out applies `cassette.redact` first.
-- After the schema 2 reader is retired, an unconverted schema 2 file fails
+- An unconverted schema 2 file fails
   with `UnsupportedVersion(2)`.
 - `cassette.encode` output changes for anyone comparing it to a stored string.
 - Files grow by their indentation and line structure, against the recording
   budget, whose 16 MiB ceiling is unchanged, and a caller's `load` limit. A
-  streamed reply grows most, since every chunk carries its own lines. The
-  measured growth of a streamed and a buffered cassette is recorded under
-  Evidence when built.
+  streamed reply grows most, since every chunk carries its own lines.
 - A compact request or response body stays one line: lines help only bodies
   with a raw newline, such as indented JSON and streamed replies.
 - Chunk boundaries are part of a recorded answer, so two recordings of the

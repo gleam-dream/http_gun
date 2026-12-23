@@ -2,8 +2,6 @@
 
 <a id="adr-0006"></a>
 
-> Note: the last Evidence item's statement that Sinal is consumed as a Git dependency on `main` is out of date. Since `6a16c11`, Sinal is a Hex dependency declared in `gleam.toml`, and `manifest.toml` holds the resolved version. The decision is unchanged.
-
 ## Decision
 
 - Use typed Sinal lifecycle events, caller correlation and independent per-invocation identity. Add no HTTP-specific collector or retained observation history.
@@ -21,4 +19,4 @@
 
 - `2b3656e` (2026-10-01) records Sinal adoption. `c45adfe` and `056536b` (2026-10-02) adopt caller correlation/builders. `e55fa1d` selects default emission; `1a5f5ef` adds labels and silence.
 - `telemetry.gleam`, `internal/lifecycle.gleam`, `config.gleam`, telemetry tests and ordinary consumer route setup.
-- The Sinal source receipts, the generic forwarder qualification and the rejected fixed-slot experiment evidence are retained in repository history at commit `1549541` and earlier. Historical source selection stays with those receipts rather than a second design contract. Sinal is consumed as a Git dependency on `main`; `manifest.toml` holds the resolved commit.
+- The Sinal source receipts, the generic forwarder qualification and the rejected fixed-slot experiment evidence are retained in repository history at commit `1549541` and earlier. Historical source selection stays with those receipts rather than a second design contract. Sinal is a Hex dependency; `manifest.toml` holds the resolved version.

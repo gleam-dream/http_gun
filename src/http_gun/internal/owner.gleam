@@ -14,6 +14,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/otp/actor
 import gleam/result
 import gleam/string
+import http_gun/cancellation
 import http_gun/destination
 import http_gun/error.{type Failure, MaybeSent, NotSent}
 import http_gun/internal/bridge
@@ -23,8 +24,11 @@ import http_gun/internal/observation as obs
 import http_gun/internal/recorder
 import http_gun/internal/script
 import http_gun/internal/settings
-import http_gun/internal/token
 import http_gun/telemetry
+
+// A century in milliseconds. Erlang refuses a timer some three centuries away,
+// and the refusal would stop the whole client.
+const longest_timer = 3_155_760_000_000
 
 pub opaque type Body {
   Body(
@@ -280,7 +284,7 @@ pub fn start(
   release: fn(Released) -> Nil,
   closed: fn() -> Nil,
   capture: Option(recorder.Capture),
-  tokens: List(token.Token),
+  tokens: List(cancellation.Token),
   observation: lifecycle.Context,
 ) -> actor.StartResult(Body) {
   actor.new_with_initialiser(1000, fn(subject) {
@@ -320,7 +324,12 @@ pub fn start(
       Script(reply) -> Ok(#(Scripted(script_steps(reply)), settings.Offline))
     })
     process.send(subject, Advance)
-    let deadline_timer = Some(deadline_timer(subject, timing.deadline))
+    let deadline_timer =
+      Some(process.send_after(
+        subject,
+        int.clamp(timing.deadline - bridge.now(), min: 0, max: longest_timer),
+        Deadline,
+      ))
     let state =
       State(
         subject:,
@@ -338,7 +347,7 @@ pub fn start(
         idle: timing.idle,
         idle_ref: None,
         activity: bridge.now(),
-        cancellation_monitors: list.map(tokens, token.monitor),
+        cancellation_monitors: list.map(tokens, cancellation.monitor),
         limits:,
         phase: Opening(reply),
         status: None,
@@ -382,49 +391,13 @@ fn wire_headers(req: request.Request(a)) -> List(#(String, String)) {
 
 // Connection persistence is application policy over already parsed headers.
 // A close token wins even when mixed with other comma-separated tokens.
-// Response headers arrive as the peer's bytes, which need not be UTF-8, so
-// this compares bytes and never calls a Unicode string function.
 fn wants_close(headers: List(#(String, String))) -> Bool {
   list.any(headers, fn(header) {
-    ascii_lowercase(bit_array.from_string(header.0), <<>>) == <<"connection">>
-    && close_token(ascii_lowercase(bit_array.from_string(header.1), <<>>))
+    string.lowercase(header.0) == "connection"
+    && string.lowercase(header.1)
+    |> string.split(",")
+    |> list.any(fn(token) { string.trim(token) == "close" })
   })
-}
-
-fn ascii_lowercase(bytes: BitArray, folded: BitArray) -> BitArray {
-  case bytes {
-    <<byte, rest:bytes>> if byte >= 65 && byte <= 90 ->
-      ascii_lowercase(rest, <<folded:bits, { byte + 32 }>>)
-    <<byte, rest:bytes>> -> ascii_lowercase(rest, <<folded:bits, byte>>)
-    _ -> folded
-  }
-}
-
-// Whether one comma-separated element, optional whitespace aside, is `close`.
-fn close_token(value: BitArray) -> Bool {
-  case optional_whitespace(value) {
-    <<"close", rest:bytes>> ->
-      case optional_whitespace(rest) {
-        <<>> | <<",", _:bytes>> -> True
-        other -> next_element(other)
-      }
-    other -> next_element(other)
-  }
-}
-
-fn next_element(value: BitArray) -> Bool {
-  case value {
-    <<",", rest:bytes>> -> close_token(rest)
-    <<_, rest:bytes>> -> next_element(rest)
-    _ -> False
-  }
-}
-
-fn optional_whitespace(value: BitArray) -> BitArray {
-  case value {
-    <<byte, rest:bytes>> if byte == 32 || byte == 9 -> optional_whitespace(rest)
-    _ -> value
-  }
 }
 
 fn authority(req: request.Request(a)) -> String {
@@ -441,16 +414,6 @@ fn authority(req: request.Request(a)) -> String {
 
 fn expired(state: State) -> Bool {
   bridge.now() >= state.deadline
-}
-
-// A timer delay is at most 2^32 - 1 ms, so a far deadline fires early and
-// is armed again.
-fn deadline_timer(subject: process.Subject(Message), at: Int) -> process.Timer {
-  process.send_after(
-    subject,
-    int.clamp(at - bridge.now(), min: 0, max: 86_400_000),
-    Deadline,
-  )
 }
 
 fn failure(state: State, reason: error.Reason) -> Failure {
@@ -530,17 +493,7 @@ fn handle(state: State, message: Message) -> actor.Next(State, Message) {
               }
           }
       }
-    Deadline ->
-      case expired(state) {
-        True -> continue(deliver(state))
-        False ->
-          continue(
-            State(
-              ..state,
-              deadline_timer: Some(deadline_timer(state.subject, state.deadline)),
-            ),
-          )
-      }
+    Deadline -> continue(deliver(state))
     IdleExpired(id) ->
       case state.idle_ref, state.idle {
         Some(expected), settings.Within(ms) if id == expected -> {

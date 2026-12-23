@@ -15,6 +15,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/otp/actor
 import gleam/result
+import http_gun/cancellation
 import http_gun/destination
 import http_gun/error.{type Failure, MaybeSent, NotSent}
 import http_gun/internal/bridge
@@ -29,7 +30,6 @@ import http_gun/internal/resolution
 import http_gun/internal/script
 import http_gun/internal/settings.{type Settings}
 import http_gun/internal/target.{type Origin}
-import http_gun/internal/token
 import http_gun/redaction
 import http_gun/telemetry
 import sinal/correlation.{type Correlation}
@@ -41,7 +41,7 @@ pub type View {
     timeout: Option(Int),
     deadline: Option(Int),
     idle: Option(settings.Bound),
-    tokens: List(token.Token),
+    tokens: List(cancellation.Token),
     body_limit: Option(#(Int, Bool)),
     policies: List(destination.Policy),
     correlation: Option(Correlation),
@@ -254,7 +254,7 @@ pub fn open(
   let view = client.view
   let entered = bridge.now()
   let deadline = deadline(view, entered)
-  use Nil <- result.try(case list.any(view.tokens, token.is_cancelled) {
+  use Nil <- result.try(case list.any(view.tokens, cancellation.is_cancelled) {
     True -> Error(error.new(error.Cancelled, NotSent))
     False -> Ok(Nil)
   })
@@ -899,7 +899,7 @@ fn prepare_ahead(state: State, group: pending.Group) -> State {
         True ->
           pending.unreserved(state.pending, group, room)
           |> list.filter(fn(p) {
-            !list.any(p.cancellation, token.is_cancelled)
+            !list.any(p.cancellation, cancellation.is_cancelled)
             && resolution.admit(policies(state, p), origin, []) == Ok(Nil)
           })
           |> list.fold(state, fn(state, p) {
@@ -1018,7 +1018,7 @@ fn settle(p: Pending) -> Nil {
 }
 
 fn admit(state: State, p: Pending) -> Admission {
-  let cancelled = list.any(p.cancellation, token.is_cancelled)
+  let cancelled = list.any(p.cancellation, cancellation.is_cancelled)
   let expired = bridge.now() >= p.deadline
   case cancelled, expired {
     True, _ -> {
@@ -1267,7 +1267,7 @@ fn open_request(
           reserved: False,
           capture:,
           cancellation: view.tokens,
-          cancel_monitors: list.map(view.tokens, token.monitor),
+          cancel_monitors: list.map(view.tokens, cancellation.monitor),
           observation:,
         )
       let group = group(state, p)
