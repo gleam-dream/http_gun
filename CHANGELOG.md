@@ -30,6 +30,18 @@
 
 - A `close` token in a response's `Connection` header may have any whitespace
   around it, not only spaces and tabs.
+- Every configured timeout is at most 4,294,967,295 ms, about 49 days.
+  `config.validate` and `http_gun.start` refuse a longer one with
+  `TimeoutOutOfRange`, and `describe_error` names the maximum. Such values
+  were accepted before: a connect timeout then failed every new connection, a
+  pool timeout kept HTTP/1.1 connections from being reused, and the longest
+  values stopped the client. For no idle timeout, use `config.Infinity`.
+
+### Fixed
+
+- A view's idle timeout, `body.next_within` and `cassette.finish` accept a
+  wait of any length. One of some three centuries stopped the client, the
+  response or the recording.
 
 ## 0.4.2 - 2026-12-09
 

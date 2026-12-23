@@ -14,7 +14,8 @@
 ////
 //// Every timeout is a `gleam/time/duration.Duration`; the idle timeout may
 //// be lifted with `Infinity`, which must be chosen explicitly. The request
-//// timeout belongs to each call: see `http_gun.with_timeout`.
+//// timeout belongs to each call: see `http_gun.with_timeout`. A configured
+//// timeout is at most 4,294,967,295 ms, about 49 days.
 //// HTTP Gun keeps whole milliseconds, rounding a sub-millisecond remainder
 //// away from zero.
 ////
@@ -150,7 +151,8 @@ pub type ConfigError {
   /// request body and response body limits may also be zero.
   OutOfRange(setting: Setting, value: Int)
   /// A timeout is out of range, in HTTP Gun's whole-millisecond precision:
-  /// it must be positive; the shutdown timeout may also be zero.
+  /// it must be positive and at most 4,294,967,295 ms, about 49 days; the
+  /// shutdown timeout may also be zero.
   TimeoutOutOfRange(setting: Setting, value: Duration)
   /// `Anchors([])` trusts nothing.
   EmptyTrustAnchors
@@ -428,6 +430,10 @@ pub fn with_max_batch_bytes(config: Config, bytes: Int) -> Config {
   Settings(..config, limits: Limits(..config.limits, batch_bytes: bytes))
 }
 
+// The longest wait `receive` accepts, 2^32 - 1 ms. Each configured timeout
+// bounds a wait, a timer or a socket option, and all of them accept it.
+const longest_timeout = 4_294_967_295
+
 /// Check every setting without starting processes.
 pub fn validate(config: Config) -> Result(Config, ConfigError) {
   use Nil <- result.try(case config.trust {
@@ -455,7 +461,11 @@ pub fn validate(config: Config) -> Result(Config, ConfigError) {
     #(ShutdownTimeout, config.shutdown_timeout, 0),
   ]
   use Nil <- result.try(
-    case list.find(timeouts, fn(check) { check.1 < check.2 }) {
+    case
+      list.find(timeouts, fn(check) {
+        check.1 < check.2 || check.1 > longest_timeout
+      })
+    {
       Ok(#(setting, milliseconds, _)) ->
         Error(TimeoutOutOfRange(setting, duration.milliseconds(milliseconds)))
       Error(Nil) -> Ok(Nil)
@@ -488,13 +498,18 @@ pub fn describe_error(error: ConfigError) -> String {
       setting_name(setting)
       <> " is out of range: "
       <> int.to_string(value)
+      <> " ("
       <> range_rule(setting)
+      <> ")"
     TimeoutOutOfRange(setting, value) ->
       setting_name(setting)
       <> " is out of range: "
       <> int.to_string(settings.milliseconds(value))
-      <> " ms"
+      <> " ms ("
       <> range_rule(setting)
+      <> " and at most "
+      <> int.to_string(longest_timeout)
+      <> " ms)"
     EmptyTrustAnchors -> "trust anchors are empty"
     InvalidTrustAnchor -> "a trust anchor is empty or not whole bytes"
     InvalidAllowedHost(entry) -> "malformed allowed host entry: " <> entry
@@ -506,8 +521,8 @@ fn range_rule(setting: Setting) -> String {
     ShutdownTimeout
     | MaxQueuedRequests
     | MaxRequestBodyBytes
-    | MaxResponseBodyBytes -> " (must not be negative)"
-    _ -> " (must be positive)"
+    | MaxResponseBodyBytes -> "must not be negative"
+    _ -> "must be positive"
   }
 }
 

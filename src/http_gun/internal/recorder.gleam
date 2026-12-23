@@ -307,8 +307,7 @@ fn handle(state: State, message: Message) -> actor.Next(State, Message) {
       actor.stop()
     }
     Finish(reply) -> finish_session(state, reply)
-    FinishWait(until, reply) ->
-      await_finish(state, reply, Some(int.max(0, until - bridge.now())))
+    FinishWait(until, reply) -> await_finish(state, reply, Some(until))
     WaitExpired(id) ->
       case state.waiter {
         Some(waiter) if waiter.id == id ->
@@ -635,7 +634,7 @@ fn finish_session(
 fn await_finish(
   state: State,
   reply: process.Subject(Result(String, FinishError)),
-  wait_ms: Option(Int),
+  until: Option(Int),
 ) -> actor.Next(State, Message) {
   case state.phase, state.waiter {
     Sealed, _ -> {
@@ -660,9 +659,7 @@ fn await_finish(
         Ok(pid) -> {
           let id = reference.new()
           let timer =
-            option.map(wait_ms, fn(ms) {
-              process.send_after(state.subject, ms, WaitExpired(id))
-            })
+            option.map(until, call.send_at(state.subject, _, WaitExpired(id)))
           advance(
             State(
               ..state,

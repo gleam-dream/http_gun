@@ -859,12 +859,7 @@ fn prepare(state: State, p: Pending) -> #(State, Pending) {
   // The request that opens a connection may wait for it to connect.
   let _ = process.cancel_timer(p.timer)
   let until = int.min(p.deadline, int.max(p.pool_until, connect_until + 1))
-  let timer =
-    process.send_after(
-      state.self,
-      int.max(0, until - bridge.now()),
-      Expire(p.id),
-    )
+  let timer = call.send_at(state.self, until, Expire(p.id))
   #(
     State(..state, connections: [
       Connection(pid, p.origin, Resolving, 0, [], None, connect_until),
@@ -1248,8 +1243,7 @@ fn open_request(
       let pool_until = now + state.config.pool_timeout
       let first = int.min(deadline, pool_until)
       let id = reference.new()
-      let timer =
-        process.send_after(state.self, int.max(0, first - now), Expire(id))
+      let timer = call.send_at(state.self, first, Expire(id))
       let p =
         Pending(
           id:,
@@ -1529,9 +1523,9 @@ fn resolved(
               let _ = process.monitor(connected)
               // The connect timer follows the connection to its new pid.
               let _ =
-                process.send_after(
+                call.send_at(
                   state.self,
-                  int.max(0, connection.connect_until - bridge.now()),
+                  connection.connect_until,
                   ConnectExpired(connected),
                 )
               State(..without, connections: [
