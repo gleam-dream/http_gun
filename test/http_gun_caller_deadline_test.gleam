@@ -14,6 +14,7 @@ import http_gun/body
 import http_gun/config
 import http_gun/error
 import http_gun/testing
+import http_gun_support.{controlled, send_control, serve}
 
 @external(erlang, "http_gun_caller_deadline_test_ffi", "suspend")
 fn suspend(pid: process.Pid) -> Nil
@@ -24,17 +25,8 @@ fn resume(pid: process.Pid) -> Nil
 @external(erlang, "http_gun_caller_deadline_test_ffi", "handled")
 fn handled(pid: process.Pid) -> Nil
 
-@external(erlang, "http_gun_caller_deadline_test_ffi", "queued")
+@external(erlang, "http_gun_measure_ffi", "queue_len")
 fn queued(pid: process.Pid) -> Int
-
-@external(erlang, "http_gun_test_server", "serve")
-fn serve(bytes: BitArray) -> Int
-
-@external(erlang, "http_gun_test_server", "controlled")
-fn controlled() -> #(Int, process.Pid)
-
-@external(erlang, "http_gun_test_server", "send_control")
-fn send_control(server: process.Pid, bytes: BitArray) -> Nil
 
 @external(erlang, "http_gun_owner_fault_test_ffi", "monitored_by")
 fn monitored_by(pid: process.Pid) -> List(process.Pid)

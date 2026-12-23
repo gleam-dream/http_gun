@@ -228,15 +228,7 @@ pub fn playback(
     True -> Ok(Nil)
     False -> Error(http_gun.ScriptTooLarge(internal.max_bytes, size))
   })
-  pool.start(
-    settings,
-    pool.playback(
-      script.exchanges,
-      script.matching,
-      script.order,
-      script.at_end,
-    ),
-  )
+  pool.start(settings, pool.playback(script))
   |> result.map(fn(started) { started.data })
   |> result.replace_error(http_gun.StartFailed)
 }

@@ -9,9 +9,10 @@ import gleam/list
 import gleeunit/should
 import http_gun
 import http_gun/config
-
-@external(erlang, "http_gun_test_server", "persistent")
-fn server() -> Int
+import http_gun_support.{
+  await_closed as closed, await_request as requested, controlled, local_config,
+  persistent as server,
+}
 
 pub fn exhausted_flow_finishes_trailers_and_reuses_h1_test() {
   let port = server()
@@ -34,15 +35,6 @@ pub fn exhausted_flow_finishes_trailers_and_reuses_h1_test() {
   bit_array.byte_size(first.response.body) |> should.equal(25 * 4096)
   http_gun.stop(client)
 }
-
-@external(erlang, "http_gun_test_server", "controlled")
-fn controlled() -> #(Int, process.Pid)
-
-@external(erlang, "http_gun_test_server", "await_request")
-fn requested(server: process.Pid) -> Nil
-
-@external(erlang, "http_gun_test_server", "await_closed")
-fn closed(server: process.Pid) -> Bool
 
 fn request_at(port: Int) -> request.Request(BitArray) {
   let assert Ok(req) =
@@ -92,9 +84,4 @@ pub fn batch_owner_loss_cancels_workers_and_releases_admission_test() {
   let assert Ok(reply) = http_gun.send(client, request_at(server()))
   reply.response.body |> should.equal(<<"abc":utf8>>)
   http_gun.stop(client)
-}
-
-// These exercises connect only to explicitly permitted local test servers.
-fn local_config() -> config.Config {
-  config.default() |> config.allow_loopback
 }

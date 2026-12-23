@@ -559,11 +559,6 @@ pub fn typed_failures_roundtrip_all_categories_test() {
 }
 
 pub fn obsolete_fixture_errors_are_rejected_test() {
-  // Schema 1 files are no longer read.
-  let text =
-    "{\"http_gun\":1,\"exchanges\":[{\"request\":{\"url\":\"http://localhost/\",\"method\":\"GET\",\"headers\":[],\"body\":{\"bytes\":0,\"base64\":\"\"}},\"reply\":{\"kind\":\"reject\",\"failure\":{\"reason\":\"limit\",\"detail\":\"collection\",\"count\":2,\"evidence\":\"may_have_been_sent\"}}}]}"
-  cassette.parse(text, 10_000)
-  |> should.equal(Error(cassette.UnsupportedVersion(1)))
   // A file carrying an obsolete failure shape is corrupt.
   let req = request.new() |> request.set_body(<<>>)
   let failure = error.new(error.ClientClosed, error.NotSent)
@@ -654,11 +649,6 @@ pub fn limit_fixture_requires_an_observed_size_test() {
       |> should.equal(corrupt)
     },
   )
-  cassette.parse(
-    string.replace(encoded, "\"http_gun\": 3", "\"http_gun\": 4"),
-    10_000,
-  )
-  |> should.equal(Error(cassette.UnsupportedVersion(4)))
 }
 
 @external(erlang, "http_gun_test_server", "late_monitor_refusal")

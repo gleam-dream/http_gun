@@ -27,13 +27,6 @@ fn settings() -> config.Config {
   |> config.with_max_connections_per_origin(1)
 }
 
-pub fn main() {
-  request_close_is_not_reused_test()
-  closed_idle_tls_connection_is_not_submitted_to_test()
-  response_close_is_not_reused_test()
-  readiness_wait_uses_the_original_deadline_test()
-}
-
 pub fn closed_idle_tls_connection_is_not_submitted_to_test() {
   let #(port, peer) = server(True, False)
   let assert Ok(client) = http_gun.start(settings())

@@ -135,7 +135,7 @@ pub type FinishError {
 
 /// Store at most 16 MiB and refuse to replace an existing file.
 pub fn options() -> RecordOptions {
-  RecordOptions(max_bytes: 16_777_216, replace: False)
+  RecordOptions(max_bytes: script.max_bytes, replace: False)
 }
 
 /// The capture's byte budget, from the 42 bytes of envelope charged at
@@ -250,10 +250,7 @@ pub fn record(
       path,
       recorder.Options(
         max_bytes: options.max_bytes,
-        replacement: case options.replace {
-          True -> recorder.ReplaceExisting
-          False -> recorder.RefuseExisting
-        },
+        replace: options.replace,
         redaction: settings.redaction,
       ),
     )

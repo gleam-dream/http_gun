@@ -12,24 +12,23 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
+import http_gun/destination
 import http_gun/error.{type RequestProblem}
-import http_gun/internal/bridge
 
-/// The host, port and whether TLS is used, as a connection is keyed.
-pub fn origin(req: Request(a)) -> #(String, Int, Bool) {
+/// What a connection is keyed by: the lowercase unbracketed host, the
+/// effective port and whether TLS is used.
+pub type Origin {
+  Origin(host: String, port: Int, tls: Bool)
+}
+
+pub fn origin(req: Request(a)) -> Origin {
   let tls = req.scheme == http.Https
-  #(
-    bridge.unbracket(string.lowercase(req.host)),
-    case req.port {
-      Some(port) -> port
-      None ->
-        case tls {
-          True -> 443
-          False -> 80
-        }
-    },
-    tls,
-  )
+  let port = case req.port, tls {
+    Some(port), _ -> port
+    None, True -> 443
+    None, False -> 80
+  }
+  Origin(destination.unbracket(string.lowercase(req.host)), port, tls)
 }
 
 /// The first problem that stops `req` from being sent, if any.
@@ -54,7 +53,7 @@ pub fn check(req: Request(BitArray)) -> Result(Nil, RequestProblem) {
 
 /// The host, port, path and query part of `check`.
 pub fn check_target(req: Request(a)) -> Result(Nil, RequestProblem) {
-  let #(host, port, _) = origin(req)
+  let Origin(host:, port:, ..) = origin(req)
   use <- guard(
     host != "" && port > 0 && port <= 65_535 && safe(host),
     error.InvalidOrigin,

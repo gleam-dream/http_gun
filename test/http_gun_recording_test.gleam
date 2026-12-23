@@ -18,33 +18,12 @@ import http_gun/config
 import http_gun/error
 import http_gun/redaction
 import http_gun/testing
+import http_gun_support.{
+  await_closed as closed, await_request, controlled, convert, gated,
+  local_config, persistent, remove_fixture as remove, req, send_control as emit,
+  serve, start as server, temp_path as path,
+}
 import simplifile
-
-// Converts a stored cassette to schema 3: parse, then encode.
-fn convert(
-  text: String,
-  max_bytes: Int,
-) -> Result(String, cassette.CassetteError) {
-  cassette.parse(text, max_bytes) |> result.map(cassette.encode)
-}
-
-@external(erlang, "http_gun_test_server", "start")
-fn server() -> Int
-
-@external(erlang, "http_gun_test_server", "serve")
-fn serve(response: BitArray) -> Int
-
-@external(erlang, "http_gun_test_server", "temp_path")
-fn path() -> String
-
-@external(erlang, "http_gun_test_server", "remove_fixture")
-fn remove(path: String) -> Nil
-
-fn req(port: Int) -> request.Request(BitArray) {
-  let assert Ok(req) =
-    request.to("http://localhost:" <> int.to_string(port) <> "/")
-  request.set_body(req, <<>>)
-}
 
 @external(erlang, "http_gun_recording_fault_test_ffi", "private")
 fn private_directory(path: String) -> Bool
@@ -93,15 +72,6 @@ pub fn real_record_finish_and_offline_replay_test() {
   http_gun.stop(playback)
   remove(destination)
 }
-
-@external(erlang, "http_gun_test_server", "controlled")
-fn controlled() -> #(Int, process.Pid)
-
-@external(erlang, "http_gun_test_server", "send_control")
-fn emit(server: process.Pid, bytes: BitArray) -> Nil
-
-@external(erlang, "http_gun_test_server", "await_closed")
-fn closed(server: process.Pid) -> Bool
 
 @external(erlang, "http_gun_scope_test_ffi", "fixture")
 fn store(contents: String) -> String
@@ -349,12 +319,6 @@ pub fn explicit_replacement_and_finalized_refusal_test() {
   remove(destination)
 }
 
-@external(erlang, "http_gun_test_server", "gated")
-fn gated() -> #(Int, process.Pid)
-
-@external(erlang, "http_gun_test_server", "await_request")
-fn await_request(server: process.Pid) -> Nil
-
 pub fn cancelled_before_headers_records_without_inventing_response_test() {
   let #(port, server) = gated()
   let destination = path()
@@ -378,9 +342,6 @@ pub fn cancelled_before_headers_records_without_inventing_response_test() {
   http_gun.stop(client)
   remove(destination)
 }
-
-@external(erlang, "http_gun_test_server", "persistent")
-fn persistent() -> Int
 
 pub fn concurrent_recording_and_replay_test() {
   let port = persistent()
@@ -691,11 +652,6 @@ pub fn body_redaction_sees_a_secret_split_across_chunks_test() {
   error.reason(mismatch) |> should.equal(error.PlaybackMismatch(0))
   http_gun.stop(plain)
   remove(destination)
-}
-
-// These exercises connect only to explicitly permitted local test servers.
-fn local_config() -> config.Config {
-  config.default() |> config.allow_loopback
 }
 
 // Default redaction: an OAuth token exchange recorded with no configured

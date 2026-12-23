@@ -35,7 +35,7 @@ fn closed(server: process.Pid) -> Bool
 @external(erlang, "http_gun_test_server", "send_control")
 fn send(server: process.Pid, bytes: BitArray) -> Nil
 
-@external(erlang, "http_gun_h2_server", "controlled")
+@external(erlang, "http_gun_h2_server", "start")
 fn h2() -> Int
 
 fn req(port: Int) -> request.Request(BitArray) {

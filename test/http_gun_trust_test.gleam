@@ -19,12 +19,6 @@ fn settings(trust: config.Trust) -> config.Config {
   |> config.with_trust(trust)
 }
 
-pub fn main() {
-  memory_anchors_verify_local_tls_test()
-  memory_anchors_keep_name_checks_and_isolate_trust_test()
-  invalid_memory_anchors_fail_closed_test()
-}
-
 pub fn memory_anchors_keep_name_checks_and_isolate_trust_test() {
   list.each(
     [#("wrong.invalid", anchors("ca")), #("localhost", anchors("ip_ca"))],

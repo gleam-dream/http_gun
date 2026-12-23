@@ -19,16 +19,8 @@ import http_gun/destination
 import http_gun/error
 import http_gun/redaction
 import http_gun/testing
+import http_gun_support.{persistent, remove_fixture, temp_path}
 import sinal/correlation
-
-@external(erlang, "http_gun_test_server", "persistent")
-fn persistent() -> Int
-
-@external(erlang, "http_gun_test_server", "temp_path")
-fn temp_path() -> String
-
-@external(erlang, "http_gun_test_server", "remove_fixture")
-fn remove_fixture(path: String) -> Nil
 
 fn local(port: Int) -> request.Request(BitArray) {
   let assert Ok(req) =

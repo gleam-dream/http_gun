@@ -13,6 +13,7 @@ import gleam/time/duration
 import http_gun
 import http_gun/body
 import http_gun/config
+import http_gun_support.{local_config, persistent as h1}
 
 @external(erlang, "http_gun_measure_ffi", "now")
 fn now() -> Int
@@ -28,9 +29,6 @@ fn pause(ms: Int) -> Nil
 
 @external(erlang, "http_gun_measure_ffi", "large")
 fn large(bytes: Int) -> Int
-
-@external(erlang, "http_gun_test_server", "persistent")
-fn h1() -> Int
 
 @external(erlang, "http_gun_h2_server", "start")
 fn h2() -> Int
@@ -144,6 +142,13 @@ fn concurrent(tls: Bool, count: Int) {
   let elapsed = now() - started
   let sample = measured(sampler)
   let sockets = list.map(replies, fn(r) { r.1 }) |> list.unique |> list.length
+  // HTTP/2 shares one connection; HTTP/1 stays within the configured four.
+  let assert True =
+    sockets
+    <= case tls {
+      True -> 1
+      False -> 4
+    }
   emit(
     case tls {
       True -> "h2-concurrent"
@@ -238,9 +243,4 @@ pub fn main() {
   large_stream(False)
   large_stream(True)
   mixed()
-}
-
-// These exercises connect only to explicitly permitted local test servers.
-fn local_config() -> config.Config {
-  config.default() |> config.allow_loopback
 }

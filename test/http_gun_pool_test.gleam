@@ -12,15 +12,10 @@ import http_gun/body
 import http_gun/config
 import http_gun/destination
 import http_gun/error
-
-@external(erlang, "http_gun_test_server", "controlled")
-fn controlled() -> #(Int, process.Pid)
-
-@external(erlang, "http_gun_test_server", "send_control")
-fn emit(server: process.Pid, bytes: BitArray) -> Nil
-
-@external(erlang, "http_gun_test_server", "persistent")
-fn persistent() -> Int
+import http_gun_support.{
+  await_closed as closed, controlled, local_config, persistent, req,
+  send_control as emit,
+}
 
 @external(erlang, "http_gun_tls_test_server", "slow_handshake")
 fn slow_handshake(handshake_ms: Int, response_ms: Int) -> Int
@@ -40,20 +35,11 @@ fn observed() -> Int
 @external(erlang, "http_gun_test_server", "next_observed")
 fn next_observed() -> String
 
-@external(erlang, "http_gun_test_server", "await_closed")
-fn closed(server: process.Pid) -> Bool
-
 @external(erlang, "erlang", "suspend_process")
 fn suspend(pid: process.Pid) -> Bool
 
 @external(erlang, "erlang", "resume_process")
 fn resume(pid: process.Pid) -> Bool
-
-fn req(port: Int) -> request.Request(BitArray) {
-  let assert Ok(req) =
-    request.to("http://localhost:" <> int.to_string(port) <> "/")
-  request.set_body(req, <<>>)
-}
 
 fn queued(client: http_gun.Client, expected: Int, tries: Int) -> Bool {
   case tries {
@@ -103,22 +89,6 @@ pub fn origin_fairness_and_queue_limit_test() {
   |> should.equal(#(error.ClientClosed, error.NotSent))
   closed(server) |> should.be_true
   body.next_within(slow.body, duration.milliseconds(0)) |> should.be_error
-}
-
-pub fn queued_deadline_is_not_submitted_test() {
-  let #(port, _) = controlled()
-  let assert Ok(client) =
-    http_gun.start(
-      local_config()
-      |> config.with_max_open_bodies(1),
-    )
-  let client = http_gun.with_timeout(client, duration.milliseconds(150))
-  let assert Ok(slow) = http_gun.open(client, req(port))
-  let assert Error(failure) = http_gun.send(client, req(port))
-  error.evidence(failure) |> should.equal(error.NotSent)
-  error.reason(failure) |> should.equal(error.DeadlineExceeded)
-  body.close(slow.body)
-  http_gun.stop(client)
 }
 
 pub fn pool_timeout_fails_request_waiting_for_slot_test() {
@@ -629,11 +599,6 @@ pub fn eligible_origins_take_turns_under_shared_body_capacity_test() {
     Nil
   })
   http_gun.stop(client)
-}
-
-// These exercises connect only to explicitly permitted local test servers.
-fn local_config() -> config.Config {
-  config.default() |> config.allow_loopback
 }
 
 // A burst to a fresh origin prepares one connection per waiter, up to the

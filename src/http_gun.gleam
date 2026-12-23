@@ -343,25 +343,19 @@ pub fn stats(client: Client) -> Result(Stats, Failure) {
 /// at once with `DeadlineExceeded` and `NotSent`. The connect, pool and idle
 /// timeouts still apply.
 pub fn with_timeout(client: Client, timeout: Duration) -> Client {
-  let view = pool.view(client)
-  pool.with_view(
-    client,
-    pool.View(..view, timeout: Some(settings.milliseconds(timeout))),
-  )
+  use view <- change_view(client)
+  pool.View(..view, timeout: Some(settings.milliseconds(timeout)))
 }
 
 /// End every request made through this view by an absolute deadline shared
 /// across calls. It replaces the default request timeout; combined with
 /// `with_timeout`, the earlier of the two applies.
 pub fn with_deadline(client: Client, deadline: deadline.Deadline) -> Client {
-  let view = pool.view(client)
-  pool.with_view(
-    client,
-    pool.View(
-      ..view,
-      deadline: Some(
-        bridge.now() + settings.milliseconds(deadline.remaining(deadline)),
-      ),
+  use view <- change_view(client)
+  pool.View(
+    ..view,
+    deadline: Some(
+      bridge.now() + settings.milliseconds(deadline.remaining(deadline)),
     ),
   )
 }
@@ -371,16 +365,16 @@ pub fn with_deadline(client: Client, deadline: deadline.Deadline) -> Client {
 /// Use it for a model that thinks before its first token, or a stream with
 /// sparse keepalives.
 pub fn with_idle_timeout(client: Client, timeout: config.Timeout) -> Client {
-  let view = pool.view(client)
-  pool.with_view(client, pool.View(..view, idle: Some(bound(timeout))))
+  use view <- change_view(client)
+  pool.View(..view, idle: Some(config.bound(timeout)))
 }
 
 /// Replace this view's cancellation tokens with `token`. Unfinished requests
 /// through the resulting view cancel when that token is cancelled. Other views
 /// and tokens remain unchanged. Cancellation never enters cassette matching.
 pub fn with_cancellation(client: Client, token: cancellation.Token) -> Client {
-  let view = pool.view(client)
-  pool.with_view(client, pool.View(..view, tokens: [token]))
+  use view <- change_view(client)
+  pool.View(..view, tokens: [token])
 }
 
 /// Add an independent cancellation token while retaining this view's tokens.
@@ -391,11 +385,10 @@ pub fn with_additional_cancellation(
   client: Client,
   token: cancellation.Token,
 ) -> Client {
-  let view = pool.view(client)
+  use view <- change_view(client)
   case list.contains(view.tokens, token) {
-    True -> client
-    False ->
-      pool.with_view(client, pool.View(..view, tokens: [token, ..view.tokens]))
+    True -> view
+    False -> pool.View(..view, tokens: [token, ..view.tokens])
   }
 }
 
@@ -408,11 +401,8 @@ pub fn with_body_limit(
   bytes: Int,
   overflow: Overflow,
 ) -> Client {
-  let view = pool.view(client)
-  pool.with_view(
-    client,
-    pool.View(..view, body_limit: Some(#(bytes, overflow == Truncate))),
-  )
+  use view <- change_view(client)
+  pool.View(..view, body_limit: Some(#(bytes, overflow == Truncate)))
 }
 
 /// Narrow the destinations of this view: a request must satisfy the client's
@@ -438,11 +428,8 @@ pub fn with_body_limit(
 /// client |> http_gun.with_destination(scheme)
 /// ```
 pub fn with_destination(client: Client, policy: destination.Policy) -> Client {
-  let view = pool.view(client)
-  pool.with_view(
-    client,
-    pool.View(..view, policies: list.append(view.policies, [policy])),
-  )
+  use view <- change_view(client)
+  pool.View(..view, policies: list.append(view.policies, [policy]))
 }
 
 /// Tag the lifecycle events of requests made through this view with the
@@ -450,7 +437,8 @@ pub fn with_destination(client: Client, policy: destination.Policy) -> Client {
 /// the events of other packages working on the same unit. Every request
 /// still gets its own `request_id`. A later call replaces the correlation.
 pub fn with_correlation(client: Client, correlation: Correlation) -> Client {
-  pool.with_correlation(client, correlation)
+  use view <- change_view(client)
+  pool.View(..view, correlation: Some(correlation))
 }
 
 /// The correlation this view tags its events with, set by
@@ -465,9 +453,6 @@ pub fn correlation(client: Client) -> Option(Correlation) {
   pool.view(client).correlation
 }
 
-fn bound(timeout: config.Timeout) -> settings.Bound {
-  case timeout {
-    config.After(timeout) -> settings.Within(settings.milliseconds(timeout))
-    config.Infinity -> settings.Unbounded
-  }
+fn change_view(client: Client, change: fn(pool.View) -> pool.View) -> Client {
+  pool.with_view(client, change(pool.view(client)))
 }

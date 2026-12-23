@@ -11,6 +11,7 @@ import http_gun/cancellation
 import http_gun/config
 import http_gun/deadline
 import http_gun/error
+import http_gun_support.{local_config}
 
 @external(erlang, "http_gun_h2_server", "start")
 fn server() -> Int
@@ -87,9 +88,6 @@ fn response_header(
   }
 }
 
-@external(erlang, "http_gun_h2_server", "controlled")
-fn controlled() -> Int
-
 @external(erlang, "http_gun_h2_server", "held")
 fn held() -> Int
 
@@ -134,7 +132,7 @@ fn await_connections(client: http_gun.Client, count: Int, tries: Int) -> Nil {
 }
 
 pub fn h2_window_credit_after_buffered_frames_test() {
-  let port = controlled()
+  let port = server()
   let config = settings()
   let assert Ok(client) = http_gun.start(config)
   let assert Ok(value) = http_gun.send(client, req(port, "/window-demand"))
@@ -421,9 +419,4 @@ pub fn cancellation_token_preserves_h2_sibling_and_connection_test() {
     |> should.equal(response_header(slow.headers, "x-connection"))
   })
   http_gun.stop(client)
-}
-
-// These exercises connect only to explicitly permitted local test servers.
-fn local_config() -> config.Config {
-  config.default() |> config.allow_loopback
 }

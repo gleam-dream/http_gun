@@ -32,7 +32,8 @@ pub type Negotiated {
   Offline
 }
 
-/// A duration in milliseconds, or no bound.
+/// A duration in milliseconds, or no bound. http_gun_ffi:open/11 matches
+/// these constructors.
 pub type Bound {
   Within(Int)
   Unbounded
@@ -97,13 +98,5 @@ pub fn milliseconds(of: Duration) -> Int {
   case seconds < 0 {
     True -> seconds * 1000 + nanoseconds / 1_000_000
     False -> seconds * 1000 + { nanoseconds + 999_999 } / 1_000_000
-  }
-}
-
-/// The absolute monotonic instant a bound ends, from `now`.
-pub fn until(bound: Bound, now: Int) -> Option(Int) {
-  case bound {
-    Within(ms) -> option.Some(now + ms)
-    Unbounded -> option.None
   }
 }

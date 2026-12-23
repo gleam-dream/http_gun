@@ -5,8 +5,6 @@
 Date: 2026-11-19
 Status: Accepted
 
-> Note: the Evidence item explaining why one request can cost more than one signature over HTTP/2 describes the pool before `e5b1585`. An HTTP/2 connection that is up but still waiting for the server's first SETTINGS is now Settling and counts as a preparation, so a single waiting request opens one connection and signs once; `connection_awaiting_settings_counts_as_preparing_test` in `test/http_gun_h2_test.gleam` covers it. The design's connection lifetime states the current rule. The decision is unchanged.
-
 ## Decision
 
 - Add `client_identity.from_signer(certificates, signer)` beside `from_pem`.
@@ -124,12 +122,10 @@ turns it into a failure cause.
   retryable, a mismatched
   key as the server's refusal, a renegotiation refusal ending at the
   request deadline, and a slow signer ending at `ConnectTimeout`.
-- One request can cost more than one signature. The pool marks an H2
-  connection ready with no stream capacity until the server's first SETTINGS
-  arrives, and a ready connection is not one being prepared, so a waiting
-  request opens further connections to the origin, up to the per-origin limit
-  (four by default); each handshake signs. The consumer requires exactly one
-  signature over H1 and at least one over H2.
+- One waiting request opens one connection and signs once over H2 as over H1:
+  a connection that awaits the server's first SETTINGS counts as one being
+  prepared (`connection_awaiting_settings_counts_as_preparing_test`). The
+  consumer requires exactly one signature over H1 and at least one over H2.
 - OTP 29 `ssl` 11.7.8 source: `ssl_handshake:digitally_signed/5` catches
   `error` and raises a `handshake_failure` alert;
   `tls_dtls_client_connection:host_id/2` registers sessions under the SNI

@@ -108,7 +108,7 @@ pub fn directory(destination: String) -> Result(String, FileError) {
   case simplifile.set_permissions_octal(path, 0o700) {
     Ok(Nil) -> Ok(path)
     Error(problem) -> {
-      remove_directory(path)
+      remove_staging(path)
       Error(path_error(SetPermissions, problem))
     }
   }
@@ -169,10 +169,6 @@ fn path_error(
 
 @external(erlang, "http_gun_file_ffi", "directory_name")
 fn directory_name(destination: String) -> String
-
-// simplifile.delete is recursive; cleanup must only remove an empty directory.
-@external(erlang, "http_gun_file_ffi", "remove_directory")
-pub fn remove_directory(path: String) -> Nil
 
 /// Remove a staging directory with the files directly inside it. Failures are
 /// ignored; a removal that cannot happen leaves the directory behind.

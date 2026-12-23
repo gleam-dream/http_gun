@@ -21,13 +21,8 @@ import http_gun/internal/observation as obs
 import http_gun/internal/script
 import http_gun/redaction.{type Redaction}
 
-pub type Replacement {
-  RefuseExisting
-  ReplaceExisting
-}
-
 pub type Options {
-  Options(max_bytes: Int, replacement: Replacement, redaction: Redaction)
+  Options(max_bytes: Int, replace: Bool, redaction: Redaction)
 }
 
 pub type CaptureError {
@@ -147,7 +142,7 @@ pub fn start(
   use Nil <- result.try(
     case
       options.max_bytes >= envelope_bytes()
-      && options.max_bytes <= 16_777_216
+      && options.max_bytes <= script.max_bytes
       && destination != ""
     {
       True -> Ok(Nil)
@@ -192,7 +187,7 @@ pub fn start(
   case started {
     Ok(started) -> Ok(started.data)
     Error(_) -> {
-      file.remove_directory(directory)
+      file.remove_staging(directory)
       Error(Interrupted)
     }
   }
@@ -307,12 +302,7 @@ fn handle(state: State, message: Message) -> actor.Next(State, Message) {
     }
     Discard(reply) -> {
       let _ = break_session(state, Interrupted)
-      cleanup(Publication(
-        state.directory,
-        state.destination,
-        state.options,
-        state.count,
-      ))
+      file.remove_staging(state.directory)
       process.send(reply, Ok(Nil))
       actor.stop()
     }
@@ -691,13 +681,7 @@ fn clear_waiter(state: State) -> State {
     None -> state
     Some(waiter) -> {
       process.demonitor_process(waiter.monitor)
-      case waiter.timer {
-        Some(timer) -> {
-          let _ = process.cancel_timer(timer)
-          Nil
-        }
-        None -> Nil
-      }
+      bridge.cancel_timer(waiter.timer)
       State(..state, waiter: None)
     }
   }
@@ -726,14 +710,10 @@ fn publish(state: Publication) -> Result(Nil, CaptureError) {
     |> result.map_error(file_error),
   )
   use Nil <- result.try(
-    file.publish(
-      output,
-      state.destination,
-      state.options.replacement == ReplaceExisting,
-    )
+    file.publish(output, state.destination, state.options.replace)
     |> result.map_error(file_error),
   )
-  cleanup(state)
+  file.remove_staging(state.directory)
   Ok(Nil)
 }
 
@@ -759,10 +739,6 @@ fn copy_exchanges(
       copy_exchanges(state, output, index + 1)
     }
   }
-}
-
-fn cleanup(state: Publication) -> Nil {
-  file.remove_staging(state.directory)
 }
 
 fn exchange_path(directory: String, id: Int) -> String {

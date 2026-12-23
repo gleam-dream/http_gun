@@ -18,6 +18,10 @@ import http_gun/deadline
 import http_gun/error
 import http_gun/telemetry
 import http_gun/testing
+import http_gun_support.{
+  await_request, controlled, gated, local_config, remove_fixture,
+  start as server, temp_path,
+}
 import sinal
 import sinal/correlation
 import sinal/fields
@@ -434,12 +438,6 @@ fn until(
   }
 }
 
-@external(erlang, "http_gun_test_server", "gated")
-fn gated() -> #(Int, process.Pid)
-
-@external(erlang, "http_gun_test_server", "await_request")
-fn await_request(server: process.Pid) -> Nil
-
 fn local_request(port: Int) -> request.Request(BitArray) {
   let assert Ok(req) =
     request.to("http://localhost:" <> int.to_string(port) <> "/")
@@ -483,9 +481,6 @@ pub fn gun_return_is_observed_before_headers_and_local_cancellation_test() {
   stop_observer(observer)
 }
 
-@external(erlang, "http_gun_test_server", "controlled")
-fn controlled() -> #(Int, process.Pid)
-
 pub fn queued_deadline_terminates_without_grant_or_gun_return_test() {
   let observer = observer("http-gun-queue-observer")
   let settings =
@@ -525,15 +520,6 @@ pub fn queued_deadline_terminates_without_grant_or_gun_return_test() {
   http_gun.stop(shared)
   stop_observer(observer)
 }
-
-@external(erlang, "http_gun_test_server", "start")
-fn server() -> Int
-
-@external(erlang, "http_gun_test_server", "temp_path")
-fn temp_path() -> String
-
-@external(erlang, "http_gun_test_server", "remove_fixture")
-fn remove_fixture(path: String) -> Nil
 
 pub fn recording_and_strict_playback_keep_telemetry_out_of_matching_test() {
   let observer = observer("http-gun-cassette-observer")
@@ -861,10 +847,6 @@ fn receive_native_tagged(
           }
       }
   }
-}
-
-fn local_config() -> config.Config {
-  config.default() |> config.allow_loopback
 }
 
 pub fn request_ids_are_distinct_uuid_v4_values_test() {

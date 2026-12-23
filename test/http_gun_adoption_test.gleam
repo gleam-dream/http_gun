@@ -1,4 +1,3 @@
-import gleam/erlang/process
 import gleam/http
 import gleam/http/request
 import gleam/time/duration
@@ -6,8 +5,8 @@ import gleeunit/should
 import http_gun
 import http_gun/body
 import http_gun/cancellation
-import http_gun/config
 import http_gun/error
+import http_gun_support.{await_closed as closed, controlled, local_config}
 
 type AppError {
   Rejected
@@ -28,14 +27,10 @@ pub fn token_scope_preserves_callback_value_and_cancels_on_return_test() {
     request.new() |> request.set_body(<<>>),
   )
   |> should.equal(Error(error.new(error.Cancelled, error.NotSent)))
+  let assert Ok(stats) = http_gun.stats(client)
+  stats.connections |> should.equal(0)
   http_gun.stop(client)
 }
-
-@external(erlang, "http_gun_test_server", "controlled")
-fn controlled() -> #(Int, process.Pid)
-
-@external(erlang, "http_gun_test_server", "await_closed")
-fn closed(server: process.Pid) -> Bool
 
 fn req(port: Int) -> request.Request(BitArray) {
   request.new()
@@ -105,9 +100,4 @@ pub fn token_scope_exception_propagates_after_cleanup_test() {
   |> should.be_true
   closed(peer) |> should.be_true
   http_gun.stop(client)
-}
-
-// These exercises connect only to explicitly permitted local test servers.
-fn local_config() -> config.Config {
-  config.default() |> config.allow_loopback
 }

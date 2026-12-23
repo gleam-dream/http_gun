@@ -8,6 +8,7 @@ import http_gun/error
 import http_gun/internal/bridge
 import http_gun/internal/preparation
 import http_gun/internal/settings
+import http_gun/internal/target.{type Origin}
 
 pub type Resolved {
   Resolved(
@@ -24,9 +25,7 @@ pub fn start(
   owner: process.Pid,
   policies: List(destination.Policy),
   resolver: Option(settings.Resolver),
-  host: String,
-  port: Int,
-  tls: Bool,
+  origin: Origin,
   until: Int,
   reply: fn(process.Pid, Result(Resolved, error.Reason)) -> Nil,
 ) -> process.Pid {
@@ -34,7 +33,7 @@ pub fn start(
     owner,
     until,
     error.ResolutionFailed,
-    fn() { resolve(policies, resolver, host, port, tls, until) },
+    fn() { resolve(policies, resolver, origin, until) },
     reply,
   )
 }
@@ -43,17 +42,15 @@ pub fn start(
 /// TLS, admit plaintext to each address.
 pub fn admit(
   policies: List(destination.Policy),
-  host: String,
-  port: Int,
-  tls: Bool,
+  origin: Origin,
   addresses: List(destination.Address),
 ) -> Result(Nil, error.Reason) {
   list.try_each(policies, fn(policy) {
-    use Nil <- result.try(destination.check(policy, host, port))
+    use Nil <- result.try(destination.check(policy, origin.host, origin.port))
     use Nil <- result.try(
       list.try_each(addresses, destination.check_address(policy, _)),
     )
-    case tls {
+    case origin.tls {
       True -> Ok(Nil)
       False -> list.try_each(addresses, destination.check_plaintext(policy, _))
     }
@@ -64,35 +61,29 @@ pub fn admit(
 fn resolve(
   policies: List(destination.Policy),
   resolver: Option(settings.Resolver),
-  host: String,
-  port: Int,
-  tls: Bool,
+  origin: Origin,
   until: Int,
 ) -> Result(Resolved, error.Reason) {
-  use Nil <- result.try(admit(policies, host, port, tls, []))
-  let #(answer, name) = case destination.parse_address(host) {
+  use Nil <- result.try(admit(policies, origin, []))
+  let #(answer, name) = case destination.parse_address(origin.host) {
     Ok(address) -> #(Ok([address]), None)
     Error(_) -> {
       let answer = case resolver {
         Some(resolver) ->
-          resolver(host, duration.milliseconds(preparation.remaining(until)))
-        None -> lookup(host, until)
+          resolver(
+            origin.host,
+            duration.milliseconds(preparation.remaining(until)),
+          )
+        None -> lookup(origin.host, until)
       }
-      #(answer, Some(host))
+      #(answer, Some(origin.host))
     }
   }
-  use Nil <- result.try(case preparation.remaining(until) {
-    0 -> Error(error.DeadlineExceeded)
-    _ -> Ok(Nil)
-  })
-  use addresses <- result.try(
-    result.map_error(answer, fn(_) { error.ResolutionFailed }),
-  )
-  case addresses, preparation.remaining(until) {
-    _, 0 -> Error(error.DeadlineExceeded)
-    [], _ -> Error(error.ResolutionFailed)
-    [first, ..], _ -> {
-      use Nil <- result.try(admit(policies, host, port, tls, addresses))
+  case preparation.remaining(until), answer {
+    0, _ -> Error(error.DeadlineExceeded)
+    _, Error(Nil) | _, Ok([]) -> Error(error.ResolutionFailed)
+    _, Ok([first, ..] as addresses) -> {
+      use Nil <- result.try(admit(policies, origin, addresses))
       Ok(Resolved(first, name, addresses))
     }
   }

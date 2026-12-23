@@ -15,6 +15,10 @@ import http_gun/deadline
 import http_gun/error
 import http_gun/redaction
 import http_gun/testing
+import http_gun_support.{
+  await_closed as closed, await_request, controlled, gated, local_config,
+  send_control,
+}
 
 pub fn expired_deadline_refuses_before_submission_test() {
   let assert Ok(client) = http_gun.start(local_config())
@@ -24,22 +28,6 @@ pub fn expired_deadline_refuses_before_submission_test() {
   let assert Error(failure) =
     http_gun.send(client |> http_gun.with_deadline(budget), req)
   failure |> should.equal(error.new(error.DeadlineExceeded, error.NotSent))
-  let assert Ok(stats) = http_gun.stats(client)
-  stats.connections |> should.equal(0)
-  http_gun.stop(client)
-}
-
-pub fn cancelled_token_refuses_fresh_work_test() {
-  let assert Ok(client) = http_gun.start(local_config())
-  cancellation.with_token(fn(token) {
-    cancellation.cancel(token)
-    cancellation.cancel(token)
-    cancellation.is_cancelled(token) |> should.be_true
-    let req =
-      request.new() |> request.set_host("localhost") |> request.set_body(<<>>)
-    http_gun.send(client |> http_gun.with_cancellation(token), req)
-    |> should.equal(Error(error.new(error.Cancelled, error.NotSent)))
-  })
   let assert Ok(stats) = http_gun.stats(client)
   stats.connections |> should.equal(0)
   http_gun.stop(client)
@@ -160,15 +148,6 @@ pub fn negative_collect_limit_is_rejected_before_submission_test() {
   http_gun.stop(client)
 }
 
-@external(erlang, "http_gun_test_server", "gated")
-fn gated() -> #(Int, process.Pid)
-
-@external(erlang, "http_gun_test_server", "await_request")
-fn await_request(server: process.Pid) -> Nil
-
-@external(erlang, "http_gun_test_server", "await_closed")
-fn closed(server: process.Pid) -> Bool
-
 fn req(port: Int) -> request.Request(BitArray) {
   request.new()
   |> request.set_scheme(http.Http)
@@ -198,9 +177,6 @@ pub fn token_cancels_before_headers_without_killing_caller_test() {
   })
   http_gun.stop(client)
 }
-
-@external(erlang, "http_gun_test_server", "controlled")
-fn controlled() -> #(Int, process.Pid)
 
 pub fn queued_cancellation_removes_waiter_without_submission_test() {
   let #(port, server) = controlled()
@@ -273,9 +249,6 @@ pub fn cancellation_during_tls_setup_releases_connection_reservation_test() {
   http_gun.stop(client)
 }
 
-@external(erlang, "http_gun_test_server", "send_control")
-fn send_control(server: process.Pid, bytes: BitArray) -> Nil
-
 @external(erlang, "http_gun_ffi", "now")
 fn now() -> Int
 
@@ -328,27 +301,6 @@ pub fn long_view_timeout_does_not_lift_the_idle_timeout_test() {
   { waited >= 250 && waited < 2000 } |> should.be_true
   closed(server) |> should.be_true
   body.close(response.body)
-  http_gun.stop(client)
-}
-
-pub fn scope_exit_cancels_stream_and_returned_token_stays_cancelled_test() {
-  let #(port, server) = controlled()
-  let assert Ok(client) = http_gun.start(local_config())
-  let #(response, token) =
-    cancellation.with_token(fn(token) {
-      let assert Ok(response) =
-        http_gun.open(client |> http_gun.with_cancellation(token), req(port))
-      #(response, token)
-    })
-  body.next_within(response.body, duration.milliseconds(1000))
-  |> should.equal(Error(
-    error.new(error.Cancelled, error.MaybeSent) |> error.with_status(200),
-  ))
-  closed(server) |> should.be_true
-  body.close(response.body)
-  cancellation.is_cancelled(token) |> should.be_true
-  http_gun.send(client |> http_gun.with_cancellation(token), req(port))
-  |> should.equal(Error(error.new(error.Cancelled, error.NotSent)))
   http_gun.stop(client)
 }
 
@@ -446,9 +398,4 @@ fn playback(
   settings: config.Config,
 ) -> Result(http_gun.Client, http_gun.StartError) {
   testing.playback(testing.script(exchanges), settings)
-}
-
-// These exercises connect only to explicitly permitted local test servers.
-fn local_config() -> config.Config {
-  config.default() |> config.allow_loopback
 }

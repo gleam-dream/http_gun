@@ -49,7 +49,7 @@ ip({ipv4,A,B,C,D}) -> {A,B,C,D};
 ip({ipv6,A,B,C,D,E,F,G,H}) -> {A,B,C,D,E,F,G,H}.
 open(Address, ServerName, Port, Tls, Protocol, Trust, CipherSuites, Identity, Timeout, SendTimeout, HeaderCount) ->
     try
-        Send = case SendTimeout of {send_within, Ms} -> Ms; send_unbounded -> infinity end,
+        Send = case SendTimeout of {within, Ms} -> Ms; unbounded -> infinity end,
         Protocols = case {Tls, Protocol} of
             {true, require_http2} -> [http2, http];
             {false, require_http2} -> [http2];

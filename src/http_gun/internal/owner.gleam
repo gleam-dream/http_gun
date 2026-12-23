@@ -14,6 +14,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/otp/actor
 import gleam/result
 import gleam/string
+import http_gun/destination
 import http_gun/error.{type Failure, MaybeSent, NotSent}
 import http_gun/internal/bridge
 import http_gun/internal/call
@@ -195,10 +196,6 @@ fn wait_until(body: Body) -> Int {
 
 pub fn protocol(body: Body) -> settings.Negotiated {
   body.protocol
-}
-
-pub fn status(body: Body) -> Int {
-  body.status
 }
 
 /// Collect up to `limit` body bytes. `truncate` keeps the first `limit`
@@ -430,8 +427,8 @@ fn optional_whitespace(value: BitArray) -> BitArray {
   }
 }
 
-pub fn authority(req: request.Request(a)) -> String {
-  let bare = bridge.unbracket(req.host)
+fn authority(req: request.Request(a)) -> String {
+  let bare = destination.unbracket(req.host)
   let host = case string.contains(bare, ":") {
     True -> "[" <> bare <> "]"
     False -> bare
@@ -604,7 +601,7 @@ fn read_request(
     // The reader waits for one read at a time, so a read it sends while an
     // earlier one waits here means it gave the earlier one up.
     True, waiting -> {
-      option.map(waiting, fn(old) { cancel_timer(old.timer) })
+      option.map(waiting, fn(old) { bridge.cancel_timer(old.timer) })
       let state = State(..state, activity: bridge.now(), waiting: None)
       case state.unconfirmed {
         Some(Unconfirmed(position, bytes)) if position == seen -> {
@@ -634,16 +631,6 @@ fn read_request(
   }
 }
 
-fn cancel_timer(timer: Option(process.Timer)) -> Nil {
-  case timer {
-    Some(timer) -> {
-      let _ = process.cancel_timer(timer)
-      Nil
-    }
-    None -> Nil
-  }
-}
-
 fn deliver(state: State) -> State {
   let failed = case state.phase {
     Finished(Error(_)) | Rejected(_) -> True
@@ -661,7 +648,7 @@ fn deliver_ready(state: State) -> State {
     Some(Waiting(reply, until, _, timer)) ->
       case state.queue {
         [bytes, ..rest] -> {
-          cancel_timer(timer)
+          bridge.cancel_timer(timer)
           process.send(reply, Ok(Some(Chunk(bytes))))
           State(
             ..state,
@@ -675,12 +662,12 @@ fn deliver_ready(state: State) -> State {
         [] ->
           case state.phase {
             Rejected(failure) -> {
-              cancel_timer(timer)
+              bridge.cancel_timer(timer)
               process.send(reply, Error(failure))
               State(..state, waiting: None)
             }
             Finished(outcome) -> {
-              cancel_timer(timer)
+              bridge.cancel_timer(timer)
               process.send(reply, result.map(outcome, fn(t) { Some(End(t)) }))
               State(..state, waiting: None)
             }
@@ -692,7 +679,7 @@ fn deliver_ready(state: State) -> State {
                 Some(waiting), Some(at) ->
                   case bridge.now() >= at {
                     True -> {
-                      cancel_timer(waiting.timer)
+                      bridge.cancel_timer(waiting.timer)
                       process.send(waiting.reply, Ok(None))
                       State(..state, waiting: None)
                     }
@@ -912,7 +899,7 @@ fn finish(
 fn release(state: State, outcome: Result(a, Failure)) -> Nil {
   list.each(state.cancellation_monitors, process.demonitor_process)
   case capture_busy(state.capture) {
-    False -> cancel_timer(state.deadline_timer)
+    False -> bridge.cancel_timer(state.deadline_timer)
     True -> Nil
   }
   case outcome, state.source {
@@ -996,7 +983,7 @@ fn continue(state: State) -> actor.Next(State, Message) {
       let state = pump_capture(state)
       let state = deliver(state)
       case state.phase, capture_busy(state.capture) {
-        Finished(_), False -> cancel_timer(state.deadline_timer)
+        Finished(_), False -> bridge.cancel_timer(state.deadline_timer)
         _, _ -> Nil
       }
       actor.continue(arm_idle(state))

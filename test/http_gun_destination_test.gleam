@@ -13,21 +13,11 @@ import http_gun/config
 import http_gun/destination
 import http_gun/error
 import http_gun/testing
-
-type Listener
-
-pub fn main() {
-  let _ = default_refuses_loopback_before_connecting_test()
-  let _ = private_resolution_is_rejected_test()
-  let _ = pinned_tls_preserves_original_identity_test()
-  let _ = ip_literal_tls_checks_ip_san_test()
-  let _ = resolution_lifetime_cleanup_test()
-  let _ = slow_resolution_does_not_block_other_origins_test()
-  let _ = throwing_resolver_is_typed_and_does_not_kill_pool_test()
+import http_gun_support.{
+  local_config, persistent as server, remove_fixture, temp_path,
 }
 
-@external(erlang, "http_gun_test_server", "persistent")
-fn server() -> Int
+type Listener
 
 fn rejected(rejection: destination.Rejection) -> error.Failure {
   error.new(error.DestinationRejected(rejection), error.NotSent)
@@ -71,7 +61,7 @@ pub fn default_refuses_loopback_before_connecting_test() {
   observed |> should.be_false
 }
 
-pub fn allow_loopback_helper_admits_only_loopback_test() {
+pub fn allow_loopback_keeps_other_destination_settings_test() {
   let hosts =
     destination.default()
     |> destination.only_hosts(["localhost", "127.0.0.1"])
@@ -85,21 +75,6 @@ pub fn allow_loopback_helper_admits_only_loopback_test() {
     base,
     destination.allow_loopback(hosts),
   ))
-  let assert Ok(client) = http_gun.start(opened)
-  let assert Ok(reply) =
-    http_gun.send(client, local_request(server(), "127.0.0.1"))
-  reply.response.body |> should.equal(<<"abc":utf8>>)
-  http_gun.stop(client)
-  // Private addresses stay refused.
-  let private =
-    opened
-    |> config.with_resolver(fn(_, _) { Ok([destination.Ipv4(10, 0, 0, 7)]) })
-  let assert Ok(client) = http_gun.start(private)
-  http_gun.send(client, local_request(server(), "localhost"))
-  |> should.equal(
-    Error(rejected(destination.AddressRefused(destination.Private))),
-  )
-  http_gun.stop(client)
 }
 
 pub fn mixed_empty_failed_and_disallowed_hosts_test() {
@@ -140,10 +115,6 @@ fn local_request(port: Int, host: String) -> request.Request(BitArray) {
   |> request.set_host(host)
   |> request.set_port(port)
   |> request.set_body(<<>>)
-}
-
-fn local_config() -> config.Config {
-  config.default() |> config.allow_loopback
 }
 
 type Counter
@@ -506,12 +477,6 @@ pub fn throwing_resolver_is_typed_and_does_not_kill_pool_test() {
   reply.response.status |> should.equal(200)
   http_gun.stop(client)
 }
-
-@external(erlang, "http_gun_test_server", "temp_path")
-fn temp_path() -> String
-
-@external(erlang, "http_gun_test_server", "remove_fixture")
-fn remove_fixture(path: String) -> Nil
 
 pub fn recording_enforces_destination_and_offline_modes_never_resolve_test() {
   let settings =

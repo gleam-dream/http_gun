@@ -532,7 +532,8 @@ fn setting_name(setting: Setting) -> String {
   }
 }
 
-fn bound(timeout: Timeout) -> settings.Bound {
+@internal
+pub fn bound(timeout: Timeout) -> settings.Bound {
   case timeout {
     After(timeout) -> settings.Within(settings.milliseconds(timeout))
     Infinity -> settings.Unbounded

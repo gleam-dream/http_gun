@@ -22,13 +22,13 @@ import http_gun/internal/call
 import http_gun/internal/lifecycle
 import http_gun/internal/observation as obs
 import http_gun/internal/owner
-import http_gun/internal/pending.{type Origin, type Pending, Origin, Pending}
+import http_gun/internal/pending.{type Pending, Pending}
 import http_gun/internal/preparation
 import http_gun/internal/recorder
 import http_gun/internal/resolution
 import http_gun/internal/script
 import http_gun/internal/settings.{type Settings}
-import http_gun/internal/target
+import http_gun/internal/target.{type Origin}
 import http_gun/internal/token
 import http_gun/redaction
 import http_gun/telemetry
@@ -81,12 +81,7 @@ type Connection {
 }
 
 type Owned {
-  Owned(
-    pid: process.Pid,
-    body: owner.Body,
-    connection: Option(process.Pid),
-    released: Bool,
-  )
+  Owned(body: owner.Body, connection: Option(process.Pid), released: Bool)
 }
 
 pub type Mode {
@@ -138,12 +133,8 @@ fn keep(replay: Replay, kept: List(a), add: fn() -> Replay) -> Replay {
 }
 
 /// Start playback with every exchange unused and nothing reported.
-pub fn playback(
-  exchanges: List(script.Exchange),
-  matching: script.Matching,
-  order: script.Order,
-  at_end: script.AtEnd,
-) -> Mode {
+pub fn playback(script: script.Script) -> Mode {
+  let script.Script(exchanges:, matching:, order:, at_end:) = script
   let indexed = list.index_map(exchanges, fn(exchange, at) { #(at, exchange) })
   let cycle = case at_end, indexed {
     script.StartAgain, [_, ..] -> Repeating(indexed, False)
@@ -445,14 +436,9 @@ fn start_with(
   |> actor.start
 }
 
-fn origin(req: request.Request(a)) -> Origin {
-  let #(host, port, tls) = target.origin(req)
-  Origin(host, port, tls)
-}
-
 fn validate_target(req: request.Request(BitArray)) -> Result(Origin, Failure) {
   target.check(req)
-  |> result.map(fn(_) { origin(req) })
+  |> result.map(fn(_) { target.origin(req) })
   |> result.map_error(fn(problem) {
     error.new(error.InvalidRequest(problem), NotSent)
   })
@@ -557,11 +543,7 @@ fn handle(state: State, message: Message) -> actor.Next(State, Message) {
         Ok(Connection(status: Resolving, ..) as c)
         | Ok(Connection(status: Connecting, ..) as c) -> {
           close_connection(c)
-          let state =
-            State(
-              ..state,
-              connections: list.filter(state.connections, fn(c) { c.pid != pid }),
-            )
+          let state = drop_connection(state, pid)
           actor.continue(
             dispatch(fail_reason(
               state,
@@ -576,12 +558,7 @@ fn handle(state: State, message: Message) -> actor.Next(State, Message) {
       case list.find(state.connections, fn(c) { c.pid == pid }) {
         Ok(c) if c.idle_ref == Some(id) && c.used == 0 -> {
           close_connection(c)
-          actor.continue(
-            State(
-              ..state,
-              connections: list.filter(state.connections, fn(c) { c.pid != pid }),
-            ),
-          )
+          actor.continue(drop_connection(state, pid))
         }
         _ -> actor.continue(state)
       }
@@ -619,37 +596,26 @@ fn handle(state: State, message: Message) -> actor.Next(State, Message) {
         True -> handle(state, Wire(bridge.Down(pid, error.UnexpectedProtocol)))
         False -> {
           // Wait for initial SETTINGS before admitting H2 application streams.
-          let connections =
-            list.map(state.connections, fn(c) {
-              case c.pid == pid {
-                True ->
-                  Connection(..c, status: case protocol {
-                    settings.H1 -> Checked
-                    settings.H2 | settings.Offline -> Settling
-                  })
-                False -> c
-              }
-            })
-          actor.continue(dispatch(State(..state, connections: connections)))
+          let status = case protocol {
+            settings.H1 -> Checked
+            settings.H2 | settings.Offline -> Settling
+          }
+          update_connection(state, pid, fn(c) { Connection(..c, status:) })
+          |> dispatch
+          |> actor.continue
         }
       }
     Wire(bridge.Capacity(pid, capacity)) -> {
-      let connections =
-        list.map(state.connections, fn(c) {
-          case c.pid == pid, c.status {
-            True, GoingAway -> c
-            True, _ ->
-              Connection(
-                ..c,
-                status: Ready(
-                  settings.H2,
-                  int.min(capacity, state.config.limits.streams_per_connection),
-                ),
-              )
-            False, _ -> c
-          }
-        })
-      actor.continue(dispatch(State(..state, connections: connections)))
+      let streams =
+        int.min(capacity, state.config.limits.streams_per_connection)
+      update_connection(state, pid, fn(c) {
+        case c.status {
+          GoingAway -> c
+          _ -> Connection(..c, status: Ready(settings.H2, streams))
+        }
+      })
+      |> dispatch
+      |> actor.continue
     }
     Wire(bridge.Down(pid, cause)) ->
       actor.continue(dispatch(connection_lost(state, pid, cause)))
@@ -805,15 +771,7 @@ fn policies(state: State, p: Pending) -> List(destination.Policy) {
 }
 
 fn admit_live(state: State, p: Pending) -> Admission {
-  case
-    resolution.admit(
-      policies(state, p),
-      p.origin.host,
-      p.origin.port,
-      p.origin.tls,
-      [],
-    )
-  {
+  case resolution.admit(policies(state, p), p.origin, []) {
     Error(reason) -> {
       reject(p, reason)
       Taken(state)
@@ -836,13 +794,7 @@ fn admit_connection(state: State, p: Pending) -> Admission {
     Ok(connection) ->
       // A narrower view must admit every address the connection resolved.
       case
-        resolution.admit(
-          policies(state, p),
-          p.origin.host,
-          p.origin.port,
-          p.origin.tls,
-          connection.addresses,
-        )
+        resolution.admit(policies(state, p), p.origin, connection.addresses)
       {
         Error(reason) -> {
           reject(p, reason)
@@ -893,9 +845,7 @@ fn prepare(state: State, p: Pending) -> #(State, Pending) {
       process.self(),
       policies(state, p),
       state.config.resolver,
-      p.origin.host,
-      p.origin.port,
-      p.origin.tls,
+      p.origin,
       connect_until,
       fn(pid, result) { process.send(self, Resolved(pid, result)) },
     )
@@ -920,7 +870,7 @@ fn prepare(state: State, p: Pending) -> #(State, Pending) {
       Connection(pid, p.origin, Resolving, 0, [], None, connect_until),
       ..state.connections
     ]),
-    Pending(..p, reservation: Some(pid), timer:),
+    Pending(..p, reserved: True, timer:),
   )
 }
 
@@ -950,14 +900,7 @@ fn prepare_ahead(state: State, group: pending.Group) -> State {
           pending.unreserved(state.pending, group, room)
           |> list.filter(fn(p) {
             !list.any(p.cancellation, token.is_cancelled)
-            && resolution.admit(
-              policies(state, p),
-              origin.host,
-              origin.port,
-              origin.tls,
-              [],
-            )
-            == Ok(Nil)
+            && resolution.admit(policies(state, p), origin, []) == Ok(Nil)
           })
           |> list.fold(state, fn(state, p) {
             let #(state, p) = prepare(state, p)
@@ -990,16 +933,10 @@ fn admit_eligible(
         )
       let _ = process.monitor(worker)
       Deferred(
-        State(
-          ..state,
-          connections: list.map(state.connections, fn(c) {
-            case c.pid == pid {
-              True -> Connection(..c, status: Checking(worker))
-              False -> c
-            }
-          }),
-        ),
-        Pending(..p, reservation: Some(pid)),
+        update_connection(state, pid, fn(c) {
+          Connection(..c, status: Checking(worker))
+        }),
+        Pending(..p, reserved: True),
       )
     }
     _ -> Taken(launch(state, p, connection))
@@ -1017,72 +954,59 @@ fn launch(state: State, p: Pending, connection: Connection) -> State {
     Resolving | Connecting | Settling | Checking(_) | Checked | GoingAway ->
       settings.H1
   }
-  // This callback crosses a process boundary. Capture only its destinations,
-  // never the pool state (which also contains every queued request).
-  let self = state.self
-  let connection_pid = connection.pid
-  let release = fn(released) {
-    process.send(self, Release(process.self(), Some(connection_pid), released))
-  }
-  case
-    owner.start(
-      process.self(),
-      owner.Live(connection.pid, protocol),
-      p.request,
-      p.owner,
-      timing(p),
-      state.config.limits,
-      p.reply,
-      p.launched,
-      release,
-      fn() { process.send(self, OwnerClosed(process.self())) },
-      p.capture,
-      p.cancellation,
-      p.observation,
-    )
-  {
+  let input = owner.Live(connection.pid, protocol)
+  case launch_owner(state, p, input, Some(connection.pid)) {
     Error(_) -> {
       reject_with(
         p,
         error.new(error.RequestFailed(error.UnknownTransport), MaybeSent),
       )
       bridge.close(connection.pid)
-      State(
-        ..state,
-        connections: list.filter(state.connections, fn(c) {
-          c.pid != connection.pid
-        }),
-      )
+      drop_connection(state, connection.pid)
     }
-    Ok(started) -> {
-      process.unlink(started.pid)
-      let _ = process.monitor(started.pid)
-      settle(p)
-      State(
-        ..state,
-        owners: dict.insert(
-          state.owners,
-          started.pid,
-          Owned(started.pid, started.data, Some(connection.pid), False),
-        ),
-        connections: list.map(state.connections, fn(c) {
-          case c.pid == connection.pid {
-            True ->
-              Connection(
-                ..c,
-                used: c.used + 1,
-                idle_ref: None,
-                status: case c.status {
-                  Checked -> Ready(settings.H1, 1)
-                  other -> other
-                },
-              )
-            False -> c
-          }
-        }),
-      )
+    Ok(state) -> {
+      use c <- update_connection(state, connection.pid)
+      Connection(..c, used: c.used + 1, idle_ref: None, status: case c.status {
+        Checked -> Ready(settings.H1, 1)
+        other -> other
+      })
     }
   }
+}
+
+// Start the body owner that serves `p` from `input`. A failed start leaves the
+// answer to the caller, which alone knows whether anything may have been sent.
+fn launch_owner(
+  state: State,
+  p: Pending,
+  input: owner.Input,
+  connection: Option(process.Pid),
+) -> Result(State, actor.StartError) {
+  // These callbacks cross a process boundary. Capture only their destination,
+  // never the pool state (which also contains every queued request).
+  let self = state.self
+  use started <- result.map(owner.start(
+    process.self(),
+    input,
+    p.request,
+    p.owner,
+    timing(p),
+    state.config.limits,
+    p.reply,
+    p.launched,
+    fn(released) {
+      process.send(self, Release(process.self(), connection, released))
+    },
+    fn() { process.send(self, OwnerClosed(process.self())) },
+    p.capture,
+    p.cancellation,
+    p.observation,
+  ))
+  process.unlink(started.pid)
+  let _ = process.monitor(started.pid)
+  settle(p)
+  let owned = Owned(started.data, connection, False)
+  State(..state, owners: dict.insert(state.owners, started.pid, owned))
 }
 
 // The body owner now answers the caller; stop watching for its death here.
@@ -1173,55 +1097,20 @@ fn admit_playback(state: State, p: Pending, replay: Replay) -> State {
         }
         Ok(#(position, exchange)) -> {
           lifecycle.emit(p.observation, telemetry.AdmissionGranted)
-          let self = state.self
-          let release = fn(released) {
-            process.send(self, Release(process.self(), None, released))
-          }
-          case
-            owner.start(
-              process.self(),
-              owner.Script(exchange.reply),
-              p.request,
-              p.owner,
-              timing(p),
-              state.config.limits,
-              p.reply,
-              p.launched,
-              release,
-              fn() { process.send(self, OwnerClosed(process.self())) },
-              None,
-              p.cancellation,
-              p.observation,
-            )
-          {
+          case launch_owner(state, p, owner.Script(exchange.reply), None) {
             Error(_) -> {
               reject(p, error.RequestFailed(error.UnknownTransport))
               state
             }
-            Ok(started) -> {
-              process.unlink(started.pid)
-              let _ = process.monitor(started.pid)
-              settle(p)
-              State(
-                ..state,
-                mode: Playback(
-                  Replay(
-                    ..replay,
-                    // In order the used exchange is the head, so the rest
-                    // is the tail; in any order it is removed by position.
-                    remaining: case replay.order {
-                      script.InOrder -> rest
-                      script.AnyOrder ->
-                        list.filter(remaining, fn(pair) { pair.0 != position })
-                    },
-                  ),
-                ),
-                owners: dict.insert(
-                  state.owners,
-                  started.pid,
-                  Owned(started.pid, started.data, None, False),
-                ),
-              )
+            Ok(state) -> {
+              // In order the used exchange is the head, so the rest is the
+              // tail; in any order it is removed by position.
+              let remaining = case replay.order {
+                script.InOrder -> rest
+                script.AnyOrder ->
+                  list.filter(remaining, fn(pair) { pair.0 != position })
+              }
+              State(..state, mode: Playback(Replay(..replay, remaining:)))
             }
           }
         }
@@ -1298,12 +1187,7 @@ fn make_room(state: State, wanted: Origin) -> State {
         Error(_) -> state
         Ok(idle) -> {
           bridge.close(idle.pid)
-          State(
-            ..state,
-            connections: list.filter(state.connections, fn(c) {
-              c.pid != idle.pid
-            }),
-          )
+          drop_connection(state, idle.pid)
         }
       }
   }
@@ -1380,7 +1264,7 @@ fn open_request(
           policies: view.policies,
           monitor: process.monitor(invocation.owner),
           timer:,
-          reservation: None,
+          reserved: False,
           capture:,
           cancellation: view.tokens,
           cancel_monitors: list.map(view.tokens, token.monitor),
@@ -1396,7 +1280,7 @@ fn open_request(
         Taken(next) -> actor.continue(next)
         Deferred(next, p) ->
           case
-            p.reservation == None
+            !p.reserved
             && pending.waiting(next.pending)
             >= state.config.limits.queued_requests
           {
@@ -1475,11 +1359,7 @@ fn connection_lost(
     Error(_) -> state
     Ok(connection) -> {
       close_connection(connection)
-      let state =
-        State(
-          ..state,
-          connections: list.filter(state.connections, fn(c) { c.pid != pid }),
-        )
+      let state = drop_connection(state, pid)
       case connection.status {
         Resolving ->
           fail_reason(
@@ -1552,6 +1432,28 @@ fn discard_reservation(state: State, p: Pending) -> State {
   }
 }
 
+fn drop_connection(state: State, pid: process.Pid) -> State {
+  State(
+    ..state,
+    connections: list.filter(state.connections, fn(c) { c.pid != pid }),
+  )
+}
+
+fn update_connection(
+  state: State,
+  pid: process.Pid,
+  change: fn(Connection) -> Connection,
+) -> State {
+  let connections =
+    list.map(state.connections, fn(c) {
+      case c.pid == pid {
+        True -> change(c)
+        False -> c
+      }
+    })
+  State(..state, connections:)
+}
+
 fn preparing(status: Status) -> Bool {
   case status {
     Resolving | Connecting | Settling | Checking(_) -> True
@@ -1596,11 +1498,7 @@ fn resolved(
   {
     Error(_) -> state
     Ok(connection) -> {
-      let without =
-        State(
-          ..state,
-          connections: list.filter(state.connections, fn(c) { c.pid != pid }),
-        )
+      let without = drop_connection(state, pid)
       let group = pending.ForOrigin(connection.origin)
       case answer, pending.first(state.pending, group) {
         _, Error(_) -> without
@@ -1621,10 +1519,7 @@ fn resolved(
               state.config.cipher_suites,
               state.config.client_identity,
               int.max(1, connection.connect_until - bridge.now()),
-              case state.config.idle_timeout {
-                settings.Within(ms) -> bridge.SendWithin(ms)
-                settings.Unbounded -> bridge.SendUnbounded
-              },
+              state.config.idle_timeout,
               state.config.limits.header_count,
             )
           {
@@ -1675,26 +1570,13 @@ fn checked(
     Ok(connection) ->
       case result {
         Ok(True) ->
-          State(
-            ..state,
-            connections: list.map(state.connections, fn(c) {
-              case c.pid == pid {
-                True -> Connection(..c, status: Checked)
-                False -> c
-              }
-            }),
-          )
+          update_connection(state, pid, fn(c) {
+            Connection(..c, status: Checked)
+          })
         Ok(False) | Error(_) -> {
           close_connection(connection)
-          State(
-            ..state,
-            connections: list.filter(state.connections, fn(c) { c.pid != pid }),
-          )
+          drop_connection(state, pid)
         }
       }
   }
-}
-
-pub fn with_correlation(client: Client, correlation: Correlation) -> Client {
-  Client(..client, view: View(..client.view, correlation: Some(correlation)))
 }
