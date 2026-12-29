@@ -190,8 +190,8 @@ reviews:
           it, a copy that creates an independent cursor, and `with_response`
           that does not close the body on callback return or exception.
         - Flag `body.next_within` that reports `None` as end of stream.
-        - Flag a collection limit that returns truncated bytes without
-          setting `truncated`.
+        - Flag a body limit that one way of reading ignores, and an
+          over-limit body returned as a success.
         - Flag `batch` results that do not keep input order, and concurrency
           not bounded by the caller's setting.
         - Flag recording redaction changeable after startup, a recording
@@ -213,8 +213,8 @@ reviews:
         `http_gun`.
         - Flag a response body decoded before `buffered.response.status` is
           inspected; an `Ok` transport result can hold a 404 or 503.
-        - Flag a truncated collection decoded as a complete document without
-          checking `buffered.truncated`.
+        - Flag a body limit set on a client handle that also carries long
+          streams; set it on the view that needs it.
         - Flag a shared client started by a short-lived request process; use
           `http_gun.supervised` and `http_gun.named`, and stop supervised
           clients through their parent.

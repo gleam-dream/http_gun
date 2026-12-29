@@ -115,7 +115,7 @@ fn retry_after() -> Nil {
     ])
   let assert Ok(client) = testing.playback(script, config.default())
   let assert Error(failure) =
-    http_gun.send(client |> http_gun.with_body_limit(4, http_gun.Fail), req)
+    http_gun.send(client |> http_gun.with_body_limit(4), req)
   let assert Some(429) = error.status(failure)
   let assert Ok("30") = list.key_find(error.headers(failure), "retry-after")
   http_gun.stop(client)

@@ -16,6 +16,10 @@
 //// }
 //// ```
 ////
+//// A client view's body limit (`http_gun.with_body_limit`) ends any of these
+//// reads: chunks within the limit arrive, then the read fails with
+//// `LimitExceeded(ResponseBodyBytes, ..)`.
+////
 //// `next` waits until bytes arrive, the body ends or it fails; the client's
 //// request and idle timeouts bound that wait. `next_within` waits at most a
 //// given time and returns `None` when it passes, leaving the stream intact.
@@ -89,12 +93,14 @@ pub fn protocol(body: Body) -> config.Negotiated {
   }
 }
 
-/// Collect the rest of the body, at most `limit` bytes. A larger body is
+/// Collect the rest of the body, at most `limit` bytes. A smaller limit on
+/// the client's view (`http_gun.with_body_limit`) still applies to the whole
+/// body, bytes read before this call included. A larger body is
 /// closed and fails with `LimitExceeded(ResponseBodyBytes, ..)`, carrying the
 /// response status. Close the body afterwards if you opened it with
 /// `http_gun.open`; scoped responses close themselves.
 pub fn collect(body: Body, limit: Int) -> Result(Collected, Failure) {
-  owner.collect(body, limit, False, fn(_) { Ok(Nil) })
+  owner.collect(body, limit, fn(_) { Ok(Nil) })
   |> result.map(fn(collected) { Collected(collected.0, collected.1) })
 }
 

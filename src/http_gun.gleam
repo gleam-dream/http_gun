@@ -103,27 +103,12 @@ pub type Buffered {
     response: Response(BitArray),
     trailers: List(#(String, String)),
     protocol: config.Negotiated,
-    /// True only under `with_body_limit(_, _, Truncate)` when the body
-    /// exceeded its limit: the body holds the first `limit` bytes and the
-    /// trailers are empty.
-    truncated: Bool,
   )
 }
 
 /// Current pool counters. Read fields by label; it may gain fields.
 pub type Stats {
   Stats(connections: Int, open_bodies: Int, queued_requests: Int)
-}
-
-/// What `send` does when a response body exceeds its limit.
-pub type Overflow {
-  /// Close the body and fail with `LimitExceeded(ResponseBodyBytes, ..)`;
-  /// `error.status` and `error.headers` return the response status and its
-  /// headers, such as `retry-after`.
-  Fail
-  /// Close the body and return the status, headers and the first `limit`
-  /// bytes, with `Buffered.truncated` set and no trailers.
-  Truncate
 }
 
 /// Why a client did not start.
@@ -207,9 +192,9 @@ pub fn stop(client: Client) -> Nil {
   pool.stop(client)
 }
 
-/// Send a request and collect its response, up to the body limit. An
-/// oversized body fails with `LimitExceeded(ResponseBodyBytes, ..)`, the
-/// response status and its headers, unless the view chose `Truncate`. Every
+/// Send a request and collect its response, up to the view's body limit
+/// (`with_body_limit`) or, without one, `config.with_max_response_body_bytes`.
+/// An oversized body fails with `LimitExceeded(ResponseBodyBytes, ..)`. Every
 /// failure after the head arrived keeps the status (`error.status`) and the
 /// headers after the client's redaction (`error.headers`). The body is closed
 /// on every path.
@@ -225,14 +210,11 @@ fn collect(
   req: Request(BitArray),
   charge: fn(Int) -> Result(Nil, Failure),
 ) -> Result(Buffered, Failure) {
-  use pool.Opened(response, #(limit, truncate), redact) <- result.try(pool.open(
-    client,
-    req,
-  ))
+  use pool.Opened(response, limit, redact) <- result.try(pool.open(client, req))
   bridge.scoped(
     fn() {
-      use #(bytes, trailers, truncated) <- result.try(
-        owner.collect(response.body, limit, truncate, charge)
+      use #(bytes, trailers) <- result.try(
+        owner.collect(response.body, limit, charge)
         |> result.map_error(fn(failure) {
           // The head had arrived: keep the headers a caller decides on.
           case error.status(failure) {
@@ -249,7 +231,6 @@ fn collect(
         response.set_body(response, bytes),
         trailers,
         body.protocol(response.body),
-        truncated,
       ))
     },
     fn() { owner.close(response.body) },
@@ -392,17 +373,32 @@ pub fn with_additional_cancellation(
   }
 }
 
-/// Collect at most `bytes` of each response body in `send` and `batch`
-/// through this view, replacing `config.with_max_response_body_bytes`, and
-/// choose what happens past the limit. A negative limit fails each request
-/// with `InvalidRequest(InvalidBodyLimit)` before it is sent.
-pub fn with_body_limit(
-  client: Client,
-  bytes: Int,
-  overflow: Overflow,
-) -> Client {
+/// Accept at most `bytes` of each response body through this view, however
+/// the body is read: `send`, `batch`, `open` and `with_response`. A larger
+/// body is closed and fails with `LimitExceeded(ResponseBodyBytes, ..)` and
+/// the response status. A streaming reader first receives the chunks that
+/// fit.
+///
+/// Of several limits on one view the smallest applies, so a library that
+/// adds its own limit never lifts the application's. For `send` and `batch`
+/// the view's limit takes the place of `config.with_max_response_body_bytes`,
+/// larger or smaller; without a view limit a streamed body has no size limit.
+/// Set a limit on the view that needs it, not on a client that also carries
+/// long streams:
+///
+/// ```gleam
+/// let files = client |> http_gun.with_body_limit(1_048_576)
+/// ```
+///
+/// Zero accepts only an empty body. A negative limit fails each request with
+/// `InvalidRequest(InvalidBodyLimit)` before it is sent.
+pub fn with_body_limit(client: Client, bytes: Int) -> Client {
   use view <- change_view(client)
-  pool.View(..view, body_limit: Some(#(bytes, overflow == Truncate)))
+  let limit = case view.body_limit {
+    Some(current) -> int.min(current, bytes)
+    None -> bytes
+  }
+  pool.View(..view, body_limit: Some(limit))
 }
 
 /// Narrow the destinations of this view: a request must satisfy the client's

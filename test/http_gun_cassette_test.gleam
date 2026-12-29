@@ -691,7 +691,7 @@ pub fn request_header_allow_list_leaves_failures_and_empty_lists_test() {
       config.default() |> config.with_redaction(only_type),
     )
   let assert Error(failure) =
-    http_gun.send(client |> http_gun.with_body_limit(4, http_gun.Fail), asked)
+    http_gun.send(client |> http_gun.with_body_limit(4), asked)
   list.key_find(error.headers(failure), "retry-after") |> should.equal(Ok("30"))
   http_gun.stop(client)
 }

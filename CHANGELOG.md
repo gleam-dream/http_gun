@@ -1,5 +1,34 @@
 # Changelog
 
+## Unreleased
+
+### Breaking
+
+- `http_gun.with_body_limit` now bounds every response body read through the
+  view, streamed or collected. It applied only to `send` and `batch`; `open`
+  and `with_response` ignored it without an error. A streaming reader receives
+  the chunks that fit, then `LimitExceeded(ResponseBodyBytes, ..)` with the
+  response status. If one client carries both limited downloads and long
+  streams, set the limit on the view used for the downloads.
+- Of several body limits on one view the smallest applies. The latest used to
+  replace the others.
+- `http_gun.with_body_limit` takes two arguments, and a body over the limit
+  always fails. The type `http_gun.Overflow` (`Fail`, `Truncate`) and the field
+  `Buffered.truncated` are removed. Every call needs an edit, so the compiler
+  names each place to check:
+
+  | 0.5                                    | Now                                                                    |
+  | -------------------------------------- | ---------------------------------------------------------------------- |
+  | `with_body_limit(client, n, Fail)`     | `with_body_limit(client, n)`                                           |
+  | `with_body_limit(client, n, Truncate)` | `open`, read chunks with `body.next`, keep what you need, `body.close` |
+  | `buffered.truncated`                   | remove it; it was `True` only under `Truncate`                         |
+
+### Changed
+
+- A body that passes a view's limit is reported as `Failed` in lifecycle
+  events instead of `LocallyCancelled`, and a recording stores the
+  `LimitExceeded` failure instead of an abandoned response.
+
 ## 0.5.1 - 2026-12-28
 
 ### Changed

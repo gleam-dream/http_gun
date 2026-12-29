@@ -42,20 +42,6 @@ fn oversized_script() -> #(request.Request(BitArray), testing.Exchange) {
   #(req, testing.exchange(req, testing.Respond(reply, testing.Finished([]))))
 }
 
-pub fn truncate_overflow_keeps_status_and_headers_test() {
-  let #(req, exchange) = oversized_script()
-  let assert Ok(client) = playback([exchange], config.default())
-  let assert Ok(buffered) =
-    http_gun.send(client |> http_gun.with_body_limit(4, http_gun.Truncate), req)
-  buffered.response.status |> should.equal(200)
-  response.get_header(buffered.response, "x-receipt")
-  |> should.equal(Ok("accepted"))
-  buffered.response.body |> should.equal(<<"abcd":utf8>>)
-  buffered.truncated |> should.be_true
-  buffered.trailers |> should.equal([])
-  http_gun.stop(client)
-}
-
 // A 429 whose body exceeds the limit keeps the headers a caller decides on,
 // after the client's redaction.
 pub fn fail_overflow_keeps_status_and_redacted_headers_test() {
@@ -81,7 +67,7 @@ pub fn fail_overflow_keeps_status_and_redacted_headers_test() {
     )
   let assert Ok(client) = playback([exchange, exchange], settings)
   let assert Error(failure) =
-    http_gun.send(client |> http_gun.with_body_limit(4, http_gun.Fail), req)
+    http_gun.send(client |> http_gun.with_body_limit(4), req)
   error.reason(failure)
   |> should.equal(error.LimitExceeded(error.ResponseBodyBytes, 4, 6))
   error.status(failure) |> should.equal(Some(429))
@@ -99,11 +85,7 @@ pub fn fail_overflow_keeps_status_and_redacted_headers_test() {
   |> should.equal(Ok(failure))
   // A batch failure keeps them the same way.
   let assert Ok([Error(batched)]) =
-    http_gun.batch(
-      client |> http_gun.with_body_limit(4, http_gun.Fail),
-      [req],
-      1,
-    )
+    http_gun.batch(client |> http_gun.with_body_limit(4), [req], 1)
   error.headers(batched) |> should.equal(error.headers(failure))
   http_gun.stop(client)
 }
@@ -112,7 +94,7 @@ pub fn per_request_collect_limit_replaces_client_limit_test() {
   let #(req, exchange) = oversized_script()
   let assert Ok(client) = playback([exchange, exchange], config.default())
   // An oversized collected body fails with the response status.
-  http_gun.send(client |> http_gun.with_body_limit(5, http_gun.Fail), req)
+  http_gun.send(client |> http_gun.with_body_limit(5), req)
   |> should.equal(Error(
     error.new(
       error.LimitExceeded(error.ResponseBodyBytes, 5, 6),
@@ -121,12 +103,9 @@ pub fn per_request_collect_limit_replaces_client_limit_test() {
     |> error.with_status(200)
     |> error.with_headers([#("x-receipt", "accepted")]),
   ))
-  let wide = fn(client) {
-    client |> http_gun.with_body_limit(6, http_gun.Truncate)
-  }
+  let wide = fn(client) { client |> http_gun.with_body_limit(6) }
   let assert Ok(buffered) = http_gun.send(wide(client), req)
   buffered.response.body |> should.equal(<<"abcdef":utf8>>)
-  buffered.truncated |> should.be_false
   http_gun.stop(client)
   let settings = config.default() |> config.with_max_response_body_bytes(2)
   let assert Ok(client) = playback([exchange], settings)
@@ -138,13 +117,16 @@ pub fn per_request_collect_limit_replaces_client_limit_test() {
 pub fn negative_collect_limit_is_rejected_before_submission_test() {
   let #(req, exchange) = oversized_script()
   let assert Ok(client) = playback([exchange], config.default())
-  http_gun.send(client |> http_gun.with_body_limit(-1, http_gun.Truncate), req)
+  http_gun.send(client |> http_gun.with_body_limit(-1), req)
   |> should.equal(
     Error(error.new(error.InvalidRequest(error.InvalidBodyLimit), error.NotSent)),
   )
+  let assert Error(streamed) =
+    http_gun.open(client |> http_gun.with_body_limit(-1), req)
+  error.reason(streamed)
+  |> should.equal(error.InvalidRequest(error.InvalidBodyLimit))
   let assert Ok(buffered) = http_gun.send(client, req)
   buffered.response.body |> should.equal(<<"abcdef":utf8>>)
-  buffered.truncated |> should.be_false
   http_gun.stop(client)
 }
 

@@ -61,16 +61,18 @@ pub fn main() -> Nil {
   let assert error.WrongOwner = error.reason(foreign)
   body.close(shared.body)
 
-  // A body over the view's limit fails with the status it belonged to, or is
-  // cut at the limit on request.
+  // A body over the view's limit fails with the status it belonged to.
   let assert Error(too_large) =
-    http_gun.send(client |> http_gun.with_body_limit(2, http_gun.Fail), req)
+    http_gun.send(client |> http_gun.with_body_limit(2), req)
   let assert error.TooLarge = error.kind(too_large)
   let assert Some(200) = error.status(too_large)
-  let assert Ok(cut) =
-    http_gun.send(client |> http_gun.with_body_limit(2, http_gun.Truncate), req)
-  let assert True = cut.truncated
-  let assert <<"ab":utf8>> = cut.response.body
+  // A streamed body has the same limit: the reader gets the chunks that fit,
+  // then the failure.
+  let assert Ok(limited) =
+    http_gun.open(client |> http_gun.with_body_limit(2), req)
+  let assert Error(streamed) = body.next(limited.body)
+  let assert error.TooLarge = error.kind(streamed)
+  body.close(limited.body)
 
   // `batch` runs at most `concurrency` requests at once and keeps input order.
   let assert Ok(results) = http_gun.batch(client, list.repeat(req, 6), 2)

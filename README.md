@@ -69,7 +69,7 @@ http_gun.stop(client)
 
 <!-- prettier-ignore-end -->
 
-`send` collects the response body up to its configured limit. Statuses such as
+`send` collects the response body up to its limit. Statuses such as
 404 and 500 are still response data. For a streaming response, scope body cleanup
 with `with_response` and read chunks using `body.next`:
 
@@ -174,9 +174,12 @@ flowchart LR
   HTTP. Local tests must opt into loopback; set the policy to
   `destination.RequireTls` with `destination.with_plaintext` when plaintext
   must be refused.
-- The collection limit applies to `send` and `batch`; streaming has separate
-  buffering and open-body limits. These limits do not bound all memory used by
-  Gun, Cowlib, or the Erlang VM.
+- `http_gun.with_body_limit` bounds each response body through that client
+  view, collected or streamed. A larger body fails with `LimitExceeded`; it is
+  never cut short as a success. Without it, `send` and `batch` stop at
+  `config.with_max_response_body_bytes` (8 MiB by default) and a streamed body
+  has no size limit, only buffering and open-body limits. These limits do not
+  bound all memory used by Gun, Cowlib, or the Erlang VM.
 - HTTP Gun does not retry automatically. Use failure evidence and request
   idempotency when deciding whether an application retry is safe.
 - Cassettes remove common credential headers by default, and replace common

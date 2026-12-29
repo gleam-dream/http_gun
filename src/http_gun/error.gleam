@@ -106,8 +106,10 @@ pub type LimitKind {
   /// Response bytes buffered between the network and the reader
   /// (`config.with_max_buffered_bytes`).
   BufferedBytes
-  /// Body bytes collected by `send` or `batch`
-  /// (`config.with_max_response_body_bytes`, `http_gun.with_body_limit`).
+  /// Bytes of one response body: the view's limit, however the body is read
+  /// (`http_gun.with_body_limit`), the limit `send` and `batch` collect up to
+  /// (`config.with_max_response_body_bytes`), or the one given to
+  /// `body.collect`.
   ResponseBodyBytes
   /// Body bytes retained by one `batch` call (`config.with_max_batch_bytes`).
   BatchBytes
@@ -233,7 +235,7 @@ pub fn status(failure: Failure) -> Option(Int) {
 /// already holds the headers in its `Response`.
 ///
 /// ```gleam
-/// // A 429 whose body exceeded `with_body_limit(_, _, Fail)`.
+/// // A 429 whose body exceeded its limit.
 /// list.key_find(error.headers(failure), "retry-after")
 /// ```
 pub fn headers(failure: Failure) -> List(#(String, String)) {
