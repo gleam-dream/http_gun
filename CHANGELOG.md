@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+The breaking changes below make the next release 0.6.0.
+
 ### Breaking
 
 - `http_gun.with_body_limit` now bounds every response body read through the
@@ -27,7 +29,8 @@
 
 - A body that passes a view's limit is reported as `Failed` in lifecycle
   events instead of `LocallyCancelled`, and a recording stores the
-  `LimitExceeded` failure instead of an abandoned response.
+  chunks that fit and the `LimitExceeded` failure. It stored an abandoned
+  response, or a complete one when the whole body had already arrived.
 
 ## 0.5.1 - 2026-12-28
 

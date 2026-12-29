@@ -8,8 +8,7 @@ Status: Accepted
 ## Decision
 
 - `http_gun.with_body_limit(client, bytes)` bounds each response body through
-  that view however it is read: `send`, `batch`, `open` with `body.next` or
-  `body.next_within`, `with_response` and `body.collect`.
+  that view, however the recipient reads it.
 - The body owner counts bytes as they arrive and ends the exchange at the
   chunk that passes the limit. The reader still receives the chunks that fit,
   then `LimitExceeded(ResponseBodyBytes, limit, observed)` with `MaybeSent`
@@ -57,6 +56,18 @@ Status: Accepted
   Cowlib or the VM.
 - A recording keeps the chunks that fit and the `LimitExceeded` failure, so
   playback returns that failure even through a view without a limit. A
-  collected body over the default limit is still recorded as abandoned.
+  collected body over the default limit is still recorded as abandoned when
+  the collection closes an unfinished response, and as complete when the
+  whole body had already arrived.
 - Lifecycle events report `Failed` for a body a view's limit ended. They
   reported `LocallyCancelled` when `send` closed such a body.
+
+## Evidence
+
+- `test/http_gun_stream_test.gleam` covers the end of a live stream at the
+  limit and its closed socket, every way of reading, the smallest of several
+  limits, a limit of exactly the body and of zero, and the default that leaves
+  streams unbounded.
+- `test/http_gun_recording_test.gleam` records a body over a view's limit and
+  plays it back. `test/http_gun_options_test.gleam` covers the headers kept on
+  a failure and the refusal of a negative limit.
