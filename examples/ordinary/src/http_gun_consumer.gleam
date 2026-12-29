@@ -166,16 +166,18 @@ fn failures(req: request.Request(BitArray)) -> Nil {
   let assert True = error.is_retryable(timed_out, idempotent: True)
   let assert False = error.is_retryable(timed_out, idempotent: False)
 
-  // A body over the view's limit fails with the status it belonged to, or
-  // is cut at the limit on request.
+  // A body over the view's limit fails with the status it belonged to.
   let assert Error(too_large) =
-    http_gun.send(client |> http_gun.with_body_limit(2, http_gun.Fail), req)
+    http_gun.send(client |> http_gun.with_body_limit(2), req)
   let assert error.TooLarge = error.kind(too_large)
   let assert Some(200) = error.status(too_large)
-  let assert Ok(cut) =
-    http_gun.send(client |> http_gun.with_body_limit(2, http_gun.Truncate), req)
-  let assert True = cut.truncated
-  let assert <<"ab":utf8>> = cut.response.body
+  // A streamed body has the same limit: the reader gets the chunks that fit,
+  // then the failure.
+  let assert Ok(limited) =
+    http_gun.open(client |> http_gun.with_body_limit(2), req)
+  let assert Error(streamed) = body.next(limited.body)
+  let assert error.TooLarge = error.kind(streamed)
+  body.close(limited.body)
 
   // A mapped failure keeps its detail for the application.
   let assert Error(Http(mapped)) = first_chunk(pinned, req)

@@ -130,7 +130,7 @@ pub fn descriptions_never_contain_request_values_test() {
     ),
     #(http_gun.send(scripted, base), error.PlaybackMismatch(0)),
     #(
-      http_gun.send(live |> http_gun.with_body_limit(-1, http_gun.Fail), base),
+      http_gun.send(live |> http_gun.with_body_limit(-1), base),
       error.InvalidRequest(error.InvalidBodyLimit),
     ),
   ]

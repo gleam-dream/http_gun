@@ -109,6 +109,38 @@ pub fn early_cancel_records_without_draining_test() {
   remove(destination)
 }
 
+// The body the view refused is recorded as the failure its reader saw.
+pub fn view_body_limit_is_recorded_as_its_failure_test() {
+  let #(port, server) = controlled()
+  let destination = path()
+  let assert Ok(recorded) =
+    cassette.record(local_config(), destination, cassette.options())
+  let assert Ok(response) =
+    http_gun.open(recorded.client |> http_gun.with_body_limit(4), req(port))
+  emit(server, <<"3\r\nabc\r\n":utf8>>)
+  body.next_within(response.body, duration.milliseconds(1000))
+  |> should.equal(chunk(<<"abc":utf8>>))
+  emit(server, <<"3\r\ndef\r\n":utf8>>)
+  let assert Error(refused) =
+    body.next_within(response.body, duration.milliseconds(1000))
+  error.reason(refused)
+  |> should.equal(error.LimitExceeded(error.ResponseBodyBytes, 4, 6))
+  body.close(response.body)
+  cassette.finish(recorded.recording, duration.milliseconds(1000))
+  |> should.equal(Ok(destination))
+  http_gun.stop(recorded.client)
+  let assert Ok(cassette) = cassette.load(destination, 10_000)
+  let assert Ok(client) = testing.playback(cassette, local_config())
+  let assert Ok(response) = http_gun.open(client, req(port))
+  body.next_within(response.body, duration.milliseconds(1000))
+  |> should.equal(chunk(<<"abc":utf8>>))
+  body.next_within(response.body, duration.milliseconds(1000))
+  |> should.equal(Error(refused))
+  body.close(response.body)
+  http_gun.stop(client)
+  remove(destination)
+}
+
 pub fn capture_budget_failure_preserves_http_outcome_test() {
   let port = server()
   let destination = path()

@@ -262,7 +262,7 @@
         [The calling process enforces the deadline. It waits for the pool and then the body owner until the deadline plus a short grace, and on expiry returns DeadlineExceeded with MaybeSent, because the process holding the reply may have submitted the request. Body reads and closes wait until the later of the deadline and the call, plus the same grace. Replies reach the caller through a per-call alias that the caller deactivates when its wait ends, so no reply of an abandoned call stays in its mailbox.],
         [The absolute Deadline is VM-local and cannot be serialized as durable policy. Reading remaining duration never renews it. Every public duration is converted to whole milliseconds with sub-millisecond remainders rounded away from zero. Nonpositive Deadline creation is immediately expired.],
         [Views do not change immutable client identity, connection trust, protocol, resolver or startup socket timeout options. Idle read can be replaced per view; pooled socket send settings continue to use startup idle timeout. The body owner's independent overall timer still cancels an earlier request budget. A view's timeout, deadline and idle timeout, a read's wait and a recording's wait have no maximum, because their setters cannot refuse a value: callers wait in steps, and a timer for an absolute time is set for a century at most.],
-        [`with_body_limit` replaces collection policy only. Negative view collection limits fail before submission. A zero limit permits an empty body; Truncate can return an empty prefix on overflow.],
+        [`with_body_limit` bounds each response body through the view, however it is read. Of several limits the smallest applies, so a library never lifts its caller's limit. A negative limit fails before submission. A zero limit permits only an empty body. #adr(29)],
       )
       #behavior(title: "Independent cancellation authorities remain effective", level: "boundary", area: "Client views")[
       #given[a client view retains application cancellation and additional operation cancellation]
@@ -476,15 +476,21 @@
   #section(title: "Collection batching and failures", lead: "Preserve per-position outcomes and caller-owned retry decisions.", body: [
     #subsection(title: "Collection and overflow", [
       #points(
-        [`send` consumes the same body owner as streaming and always closes it. Buffered contains Response(BitArray), trailers, H1/H2/Offline and a truncated flag. Complete bodies concatenate accepted chunks; no UTF-8/JSON assumption is introduced.],
-        [Fail overflow closes and returns LimitExceeded(ResponseBodyBytes, limit, observed), with final status and redacted response headers. Truncate closes and returns the first limit bytes, original status/headers, truncated true and empty trailers. It makes no claim to full response completion.],
-        [`body.collect` explicitly supplies its own byte bound to an already opened body. Streaming next calls are not cumulatively limited by the collection limit; buffered-byte and time limits still apply.],
+        [`send` consumes the same body owner as streaming and always closes it. Buffered contains Response(BitArray), trailers and H1/H2/Offline. Complete bodies concatenate accepted chunks; no UTF-8/JSON assumption is introduced.],
+        [The body owner counts body bytes as they arrive. The chunk that passes the view's limit ends the exchange: chunks that fit are still delivered, then every read fails with LimitExceeded(ResponseBodyBytes, limit, observed) and the final status. `send` adds the redacted response headers. No operation returns a cut body as a success. #adr(29)],
+        [Without a view limit, `send` and `batch` collect up to the configured response-body limit and a streamed body has no cumulative limit; buffered-byte and time limits still apply. `body.collect` supplies its own byte bound to an already opened body, and a smaller view limit still ends it.],
       )
       #behavior(title: "Collection overflow preserves the response head", level: "boundary", area: "Buffered collection")[
-        #given[the response head has arrived and collection uses Fail]
+        #given[the response head has arrived]
         #when[accepted response bytes exceed the collection limit]
         #then[collection fails and closes the body]
         #then[the failure retains status and redacted response headers]
+      ]
+      #behavior(title: "A view's body limit holds however the body is read", level: "boundary", area: "Client views")[
+        #given[an application passes a client view with a body limit to a library]
+        #when[the library streams a response whose body exceeds the limit]
+        #then[the library receives the chunks that fit and then LimitExceeded]
+        #then[the client stops the transfer]
       ]
     ])
     #subsection(title: "Bounded batch lifecycle", [

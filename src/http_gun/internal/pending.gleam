@@ -38,6 +38,7 @@ pub type Pending {
     pool_until: Int,
     idle: settings.Bound,
     policies: List(destination.Policy),
+    body_limit: Option(Int),
     monitor: process.Monitor,
     timer: process.Timer,
     /// A connection is being prepared or checked on its behalf.

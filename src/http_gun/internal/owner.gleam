@@ -119,6 +119,10 @@ type State {
     activity: Int,
     cancellation_monitors: List(process.Monitor),
     limits: settings.Limits,
+    /// The most body bytes this response may deliver, however it is read.
+    body_limit: Option(Int),
+    /// Body bytes admitted so far.
+    body_bytes: Int,
     phase: Phase,
     status: Option(Int),
     queue: List(BitArray),
@@ -198,52 +202,42 @@ pub fn protocol(body: Body) -> settings.Negotiated {
   body.protocol
 }
 
-/// Collect up to `limit` body bytes. `truncate` keeps the first `limit`
-/// bytes on overflow instead of failing. `charge` is offered each chunk's
-/// size before it is kept; refusing closes the body and fails with the
-/// failure it returns.
+/// Collect up to `limit` body bytes; a larger body is closed and fails.
+/// `charge` is offered each chunk's size before it is kept; refusing closes
+/// the body and fails with the failure it returns.
 pub fn collect(
   body: Body,
   limit: Int,
-  truncate: Bool,
   charge: fn(Int) -> Result(Nil, Failure),
-) -> Result(#(BitArray, List(#(String, String)), Bool), Failure) {
-  collect_loop(body, limit, truncate, charge, [], 0)
+) -> Result(#(BitArray, List(#(String, String))), Failure) {
+  collect_loop(body, limit, charge, [], 0)
 }
 
 fn collect_loop(
   body: Body,
   limit: Int,
-  truncate: Bool,
   charge: fn(Int) -> Result(Nil, Failure),
   chunks: List(BitArray),
   size: Int,
-) -> Result(#(BitArray, List(#(String, String)), Bool), Failure) {
+) -> Result(#(BitArray, List(#(String, String))), Failure) {
   use event <- result.try(read(body, None))
   case event {
-    None -> collect_loop(body, limit, truncate, charge, chunks, size)
+    None -> collect_loop(body, limit, charge, chunks, size)
     Some(End(trailers)) ->
-      Ok(#(bit_array.concat(list.reverse(chunks)), trailers, False))
+      Ok(#(bit_array.concat(list.reverse(chunks)), trailers))
     Some(Chunk(bytes)) -> {
       let total = size + bit_array.byte_size(bytes)
-      case total <= limit, truncate {
-        True, _ ->
+      case total <= limit {
+        True ->
           case charge(bit_array.byte_size(bytes)) {
             Ok(Nil) ->
-              collect_loop(
-                body,
-                limit,
-                truncate,
-                charge,
-                [bytes, ..chunks],
-                total,
-              )
+              collect_loop(body, limit, charge, [bytes, ..chunks], total)
             Error(failure) -> {
               close(body)
               Error(failure)
             }
           }
-        False, False -> {
+        False -> {
           close(body)
           Error(
             error.new(
@@ -252,16 +246,6 @@ fn collect_loop(
             )
             |> error.with_status(body.status),
           )
-        }
-        False, True -> {
-          close(body)
-          let prefix =
-            bit_array.slice(bytes, 0, limit - size) |> result.unwrap(<<>>)
-          case charge(bit_array.byte_size(prefix)) {
-            Ok(Nil) ->
-              Ok(#(bit_array.concat(list.reverse([prefix, ..chunks])), [], True))
-            Error(failure) -> Error(failure)
-          }
         }
       }
     }
@@ -275,6 +259,7 @@ pub fn start(
   owner: process.Pid,
   timing: Timing,
   limits: settings.Limits,
+  body_limit: Option(Int),
   reply: fn(Result(response.Response(Body), Failure)) -> Nil,
   launched: fn() -> Nil,
   release: fn(Released) -> Nil,
@@ -340,6 +325,8 @@ pub fn start(
         activity: bridge.now(),
         cancellation_monitors: list.map(tokens, cancellation.monitor),
         limits:,
+        body_limit:,
+        body_bytes: 0,
         phase: Opening(reply),
         status: None,
         queue: [],
@@ -740,27 +727,35 @@ fn observe(state: State, event: obs.Observation) -> State {
           }
         obs.Bytes(bytes) -> {
           let size = bit_array.byte_size(bytes)
-          case state.queued + size > state.limits.buffered_bytes {
-            True ->
-              finish(
-                state,
-                Error(failure(
-                  state,
-                  error.LimitExceeded(
-                    error.BufferedBytes,
-                    state.limits.buffered_bytes,
-                    state.queued + size,
-                  ),
-                )),
-              )
-            False ->
+          let body_bytes = state.body_bytes + size
+          let queued = state.queued + size
+          let exceeded = case state.body_limit {
+            Some(limit) if body_bytes > limit ->
+              Some(error.LimitExceeded(
+                error.ResponseBodyBytes,
+                limit,
+                body_bytes,
+              ))
+            _ if queued > state.limits.buffered_bytes ->
+              Some(error.LimitExceeded(
+                error.BufferedBytes,
+                state.limits.buffered_bytes,
+                queued,
+              ))
+            _ -> None
+          }
+          case exceeded {
+            // Chunks already queued are still delivered before the failure.
+            Some(reason) -> finish(state, Error(failure(state, reason)))
+            None ->
               State(
                 ..state,
+                body_bytes:,
                 queue: case size {
                   0 -> state.queue
                   _ -> list.append(state.queue, [bytes])
                 },
-                queued: state.queued + size,
+                queued:,
               )
               |> capture_bytes(bytes)
           }

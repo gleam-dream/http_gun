@@ -414,8 +414,8 @@ pub fn with_max_buffered_bytes(config: Config, bytes: Int) -> Config {
 
 /// Body bytes that `send` and `batch` collect per response; a larger body
 /// fails with `LimitExceeded(ResponseBodyBytes, ..)` and the response status.
-/// `http_gun.with_body_limit` replaces it per view. Streaming reads are not
-/// bounded by it. Default 8 MiB.
+/// `http_gun.with_body_limit` takes its place on a view, and also bounds
+/// streamed bodies, which this setting does not. Default 8 MiB.
 pub fn with_max_response_body_bytes(config: Config, bytes: Int) -> Config {
   Settings(
     ..config,

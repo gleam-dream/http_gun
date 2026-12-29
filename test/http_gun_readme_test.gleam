@@ -274,7 +274,7 @@ pub fn failure_keeps_retry_after_test() {
       config.default(),
     )
   let assert Error(failure) =
-    http_gun.send(client |> http_gun.with_body_limit(4, http_gun.Fail), req)
+    http_gun.send(client |> http_gun.with_body_limit(4), req)
   let decision = case
     error.status(failure),
     list.key_find(error.headers(failure), "retry-after")

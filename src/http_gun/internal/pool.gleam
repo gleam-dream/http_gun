@@ -42,7 +42,7 @@ pub type View {
     deadline: Option(Int),
     idle: Option(settings.Bound),
     tokens: List(cancellation.Token),
-    body_limit: Option(#(Int, Bool)),
+    body_limit: Option(Int),
     policies: List(destination.Policy),
     correlation: Option(Correlation),
   )
@@ -176,7 +176,8 @@ type Invocation {
 pub type Opened {
   Opened(
     response: response.Response(owner.Body),
-    body_limit: #(Int, Bool),
+    /// The most bytes `send` collects.
+    collect_limit: Int,
     redaction: redaction.Redaction,
   )
 }
@@ -263,7 +264,7 @@ pub fn open(
     False -> Ok(Nil)
   })
   use Nil <- result.try(case view.body_limit {
-    Some(#(limit, _)) if limit < 0 ->
+    Some(limit) if limit < 0 ->
       Error(error.new(error.InvalidRequest(error.InvalidBodyLimit), NotSent))
     _ -> Ok(Nil)
   })
@@ -987,6 +988,7 @@ fn launch_owner(
     p.owner,
     timing(p),
     state.config.limits,
+    p.body_limit,
     p.reply,
     p.launched,
     fn(released) {
@@ -1200,11 +1202,8 @@ fn open_request(
       Record(_) -> telemetry.Recorded
       Playback(..) -> telemetry.Offline
     })
-  let body_limit =
-    option.unwrap(view.body_limit, #(
-      state.config.limits.response_body_bytes,
-      False,
-    ))
+  let collect_limit =
+    option.unwrap(view.body_limit, state.config.limits.response_body_bytes)
   // The pool or the body owner answers the caller once, adding the
   // collection policy `send` needs. Capture only those values: this callback
   // crosses process boundaries.
@@ -1214,7 +1213,7 @@ fn open_request(
       reply,
       Answered(
         result.map(outcome, fn(response) {
-          Opened(response, body_limit, redact)
+          Opened(response, collect_limit, redact)
         }),
       ),
     )
@@ -1256,6 +1255,7 @@ fn open_request(
           pool_until:,
           idle: option.unwrap(view.idle, state.config.idle_timeout),
           policies: view.policies,
+          body_limit: view.body_limit,
           monitor: process.monitor(invocation.owner),
           timer:,
           reserved: False,
