@@ -1190,6 +1190,9 @@ fn make_room(state: State, wanted: Origin) -> State {
   }
 }
 
+// What `send` and `batch` collect through a view without a body limit: 8 MiB.
+const default_collected_bytes = 8_388_608
+
 fn open_request(
   state: State,
   invocation: Invocation,
@@ -1202,8 +1205,7 @@ fn open_request(
       Record(_) -> telemetry.Recorded
       Playback(..) -> telemetry.Offline
     })
-  let collect_limit =
-    option.unwrap(view.body_limit, state.config.limits.response_body_bytes)
+  let collect_limit = option.unwrap(view.body_limit, default_collected_bytes)
   // The pool or the body owner answers the caller once, adding the
   // collection policy `send` needs. Capture only those values: this callback
   // crosses process boundaries.

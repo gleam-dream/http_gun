@@ -1,3 +1,4 @@
+import gleam/bit_array
 import gleam/erlang/process
 import gleam/http/request
 import gleam/http/response
@@ -165,8 +166,7 @@ pub fn owner_death_closes_socket_test() {
 
 pub fn buffered_limit_closes_socket_test() {
   let #(port, server) = controlled()
-  let assert Ok(client) =
-    http_gun.start(local_config() |> config.with_max_response_body_bytes(2))
+  let assert Ok(client) = http_gun.start(local_config())
   let response = http_gun.open(client, req(port))
   emit(server, <<"3\r\nabc\r\n":utf8>>)
   let assert Ok(response) = response
@@ -423,17 +423,32 @@ pub fn smaller_view_body_limit_wins_test() {
   http_gun.stop(client)
 }
 
-pub fn configured_collection_limit_leaves_streams_unbounded_test() {
-  let #(req, exchange) = two_chunks()
+// Without a view limit `send` stops at 8 MiB and a streamed body has no size
+// limit; a view limit takes the place of the 8 MiB, larger too.
+pub fn default_collection_limit_leaves_streams_unbounded_test() {
+  let default = 8_388_608
+  let req = request.new() |> request.set_body(<<>>)
+  let chunk = <<0:size(1_048_576)>>
+  let reply =
+    response.new(200)
+    |> response.set_body(list.append(list.repeat(chunk, 64), [<<"x":utf8>>]))
+  let exchange =
+    testing.exchange(req, testing.Respond(reply, testing.Finished([])))
   let assert Ok(client) =
     testing.playback(
-      testing.script([exchange]),
-      config.default() |> config.with_max_response_body_bytes(2),
+      testing.repeating(testing.script([exchange])),
+      config.default(),
     )
+  http_gun.send(client, req)
+  |> should.equal(Error(too_large(default, default + 1)))
   let assert Ok(response) = http_gun.open(client, req)
-  read_all(response.body, [])
-  |> should.equal(#([<<"abc":utf8>>, <<"def":utf8>>], Ok([#("x", "1")])))
+  let #(chunks, end) = read_all(response.body, [])
+  bit_array.byte_size(bit_array.concat(chunks)) |> should.equal(default + 1)
+  end |> should.equal(Ok([]))
   body.close(response.body)
+  let assert Ok(whole) =
+    http_gun.send(client |> http_gun.with_body_limit(default + 1), req)
+  bit_array.byte_size(whole.response.body) |> should.equal(default + 1)
   http_gun.stop(client)
 }
 

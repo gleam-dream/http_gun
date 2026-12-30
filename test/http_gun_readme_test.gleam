@@ -42,7 +42,7 @@ pub fn configure_test() {
   let settings =
     config.default()
     |> config.with_protocol(config.PreferHttp2)
-    |> config.with_max_response_body_bytes(1_048_576)
+    |> config.with_connect_timeout(duration.seconds(3))
   config.validate(settings) |> should.be_ok
   config.default()
   |> config.with_max_open_bodies(0)
@@ -112,12 +112,8 @@ pub fn handle_failures_test() {
   |> should.equal(Error(BadDestination))
   http_gun.stop(public_only)
   let assert Ok(client) =
-    http_gun.start(
-      config.default()
-      |> config.allow_loopback
-      |> config.with_max_response_body_bytes(2),
-    )
-  handle(http_gun.send(client, local(port)))
+    http_gun.start(config.default() |> config.allow_loopback)
+  handle(http_gun.send(client |> http_gun.with_body_limit(2), local(port)))
   |> should.equal(Error(TooBig(Some(200))))
   http_gun.stop(client)
 }

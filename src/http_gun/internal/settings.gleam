@@ -63,7 +63,6 @@ pub type Limits {
     header_bytes: Int,
     header_count: Int,
     buffered_bytes: Int,
-    response_body_bytes: Int,
     batch_bytes: Int,
   )
 }
