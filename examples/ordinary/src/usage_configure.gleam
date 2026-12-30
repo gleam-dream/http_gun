@@ -18,7 +18,6 @@ pub fn main() -> Nil {
     config.default()
     |> config.with_protocol(config.PreferHttp2)
     |> config.with_connect_timeout(duration.seconds(3))
-    |> config.with_max_response_body_bytes(1_048_576)
   // snips-end: configure
   let assert Ok(_) = config.validate(settings)
 

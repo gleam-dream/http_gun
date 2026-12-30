@@ -176,10 +176,13 @@ flowchart LR
   must be refused.
 - `http_gun.with_body_limit` bounds each response body through that client
   view, collected or streamed. A larger body fails with `LimitExceeded`; it is
-  never cut short as a success. Without it, `send` and `batch` stop at
-  `config.with_max_response_body_bytes` (8 MiB by default) and a streamed body
-  has no size limit, only buffering and open-body limits. These limits do not
-  bound all memory used by Gun, Cowlib, or the Erlang VM.
+  never cut short as a success. Without it, `send` and `batch` stop at 8 MiB
+  and a streamed body has no size limit, only buffering and open-body limits.
+  These limits do not bound all memory used by Gun, Cowlib, or the Erlang VM.
+- A deadline, a cancellation token, a body limit and a destination policy added
+  to a client view never remove the ones it already has, so a library cannot
+  lift the application's. `with_timeout` and `with_idle_timeout` replace the
+  view's value; bound a library with `with_deadline`.
 - HTTP Gun does not retry automatically. Use failure evidence and request
   idempotency when deciding whether an application retry is safe.
 - Cassettes remove common credential headers by default, and replace common

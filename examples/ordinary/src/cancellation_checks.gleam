@@ -27,7 +27,6 @@ fn closed(server: process.Pid) -> Bool
 pub fn main() -> Nil {
   before_submission(True)
   before_submission(False)
-  replacement()
   queued(True)
   queued(False)
   streaming(True)
@@ -55,34 +54,14 @@ fn before_submission(cancel_application: Bool) -> Nil {
   let view =
     client
     |> http_gun.with_cancellation(application)
-    |> http_gun.with_additional_cancellation(operation)
-    |> http_gun.with_additional_cancellation(operation)
+    |> http_gun.with_cancellation(operation)
+    |> http_gun.with_cancellation(operation)
   cancel_one(application, operation, cancel_application)
   let assert Error(failure) = http_gun.send(view, req)
   let assert error.Cancelled = error.reason(failure)
   let assert error.NotSent = error.evidence(failure)
   let assert Ok(reply) = http_gun.send(client, req)
   let assert <<"ok":utf8>> = reply.response.body
-  http_gun.stop(client)
-}
-
-fn replacement() -> Nil {
-  use application <- cancellation.with_token
-  use operation <- cancellation.with_token
-  use replacement <- cancellation.with_token
-  let assert Ok(client) = http_gun.start(local_config())
-  let original =
-    client
-    |> http_gun.with_cancellation(application)
-    |> http_gun.with_additional_cancellation(operation)
-  let replaced = http_gun.with_cancellation(original, replacement)
-  cancellation.cancel(application)
-  cancellation.cancel(operation)
-  let req = local_request(server())
-  let assert Ok(_) = http_gun.send(replaced, req)
-  let assert Error(failure) = http_gun.send(original, req)
-  let assert error.NotSent = error.evidence(failure)
-  let assert False = cancellation.is_cancelled(replacement)
   http_gun.stop(client)
 }
 
@@ -96,8 +75,8 @@ fn queued(cancel_application: Bool) -> Nil {
   let view =
     client
     |> http_gun.with_cancellation(application)
-    |> http_gun.with_additional_cancellation(operation)
-    |> http_gun.with_additional_cancellation(operation)
+    |> http_gun.with_cancellation(operation)
+    |> http_gun.with_cancellation(operation)
   let result = process.new_subject()
   let _ = process.spawn(fn() { process.send(result, http_gun.send(view, req)) })
   await_counts(client, 1, 1, 200)
@@ -120,8 +99,8 @@ fn streaming(cancel_application: Bool) -> Nil {
   let view =
     client
     |> http_gun.with_cancellation(application)
-    |> http_gun.with_additional_cancellation(operation)
-    |> http_gun.with_additional_cancellation(operation)
+    |> http_gun.with_cancellation(operation)
+    |> http_gun.with_cancellation(operation)
   let assert Ok(response) = http_gun.open(view, local_request(port))
   arrived(peer)
   cancel_one(application, operation, cancel_application)

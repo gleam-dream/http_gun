@@ -46,7 +46,6 @@
 //// | request body | 1 MiB | `with_max_request_body_bytes` |
 //// | header bytes / count | 16 KiB / 100 | `with_max_header_bytes`, `with_max_header_count` |
 //// | buffered response bytes | 128 KiB | `with_max_buffered_bytes` |
-//// | collected response body (`send`) | 8 MiB | `with_max_response_body_bytes` |
 //// | bytes retained by one `batch` | 64 MiB | `with_max_batch_bytes` |
 //// | redaction | credential headers | `with_redaction` |
 //// | observations | `sinal.emit`, which follows the application's routes | `with_observations`, `without_observations` |
@@ -141,7 +140,6 @@ pub type Setting {
   MaxHeaderBytes
   MaxHeaderCount
   MaxBufferedBytes
-  MaxResponseBodyBytes
   MaxBatchBytes
 }
 
@@ -185,7 +183,6 @@ pub fn default() -> Config {
       header_bytes: 16_384,
       header_count: 100,
       buffered_bytes: 131_072,
-      response_body_bytes: 8_388_608,
       batch_bytes: 67_108_864,
     ),
     observations: settings.Emit,
@@ -412,17 +409,6 @@ pub fn with_max_buffered_bytes(config: Config, bytes: Int) -> Config {
   Settings(..config, limits: Limits(..config.limits, buffered_bytes: bytes))
 }
 
-/// Body bytes that `send` and `batch` collect per response; a larger body
-/// fails with `LimitExceeded(ResponseBodyBytes, ..)` and the response status.
-/// `http_gun.with_body_limit` takes its place on a view, and also bounds
-/// streamed bodies, which this setting does not. Default 8 MiB.
-pub fn with_max_response_body_bytes(config: Config, bytes: Int) -> Config {
-  Settings(
-    ..config,
-    limits: Limits(..config.limits, response_body_bytes: bytes),
-  )
-}
-
 /// Body bytes that one `batch` call retains across its results. Once
 /// reached, the response being collected fails and requests not yet sent
 /// fail with `LimitExceeded(BatchBytes, ..)`. Default 64 MiB.
@@ -482,7 +468,6 @@ pub fn validate(config: Config) -> Result(Config, ConfigError) {
     #(MaxHeaderBytes, l.header_bytes, 1),
     #(MaxHeaderCount, l.header_count, 1),
     #(MaxBufferedBytes, l.buffered_bytes, 1),
-    #(MaxResponseBodyBytes, l.response_body_bytes, 0),
     #(MaxBatchBytes, l.batch_bytes, 1),
   ]
   case list.find(checks, fn(check) { check.1 < check.2 }) {
@@ -518,10 +503,8 @@ pub fn describe_error(error: ConfigError) -> String {
 
 fn range_rule(setting: Setting) -> String {
   case setting {
-    ShutdownTimeout
-    | MaxQueuedRequests
-    | MaxRequestBodyBytes
-    | MaxResponseBodyBytes -> "must not be negative"
+    ShutdownTimeout | MaxQueuedRequests | MaxRequestBodyBytes ->
+      "must not be negative"
     _ -> "must be positive"
   }
 }
@@ -542,7 +525,6 @@ fn setting_name(setting: Setting) -> String {
     MaxHeaderBytes -> "max header bytes"
     MaxHeaderCount -> "max header count"
     MaxBufferedBytes -> "max buffered bytes"
-    MaxResponseBodyBytes -> "max response body bytes"
     MaxBatchBytes -> "max batch bytes"
   }
 }

@@ -10,6 +10,8 @@
 //// let second = http_gun.send(client, second_request) // shares the 60 s
 //// ```
 ////
+//// A view that already has a deadline keeps the earlier of the two.
+////
 //// A `Deadline` is VM-local: do not persist it or send it to another node.
 
 import gleam/int

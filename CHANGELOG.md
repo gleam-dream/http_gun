@@ -14,6 +14,22 @@ The breaking changes below make the next release 0.6.0.
   streams, set the limit on the view used for the downloads.
 - Of several body limits on one view the smallest applies. The latest used to
   replace the others.
+- `http_gun.with_deadline` keeps the earliest deadline of a view. It replaced
+  the view's deadline, so a library that set its own extended the
+  application's. To give one call more time, start from a view without the
+  shorter deadline.
+- `http_gun.with_cancellation` adds a token to those the view already has. It
+  replaced them, so a library that attached its own token detached the
+  application's. `http_gun.with_additional_cancellation` is removed; call
+  `with_cancellation`. To drop a token, start from a view without it. The
+  compiler does not name calls that relied on the replacement: look for
+  `with_deadline` and `with_cancellation` called on a view that already has
+  one.
+- `config.with_max_response_body_bytes` and `config.MaxResponseBodyBytes` are
+  removed. The setting bounded `send` and `batch` but not streams, and a
+  view's limit could raise it. Set `http_gun.with_body_limit` on the client
+  handle instead, which bounds every body read through it, streams included.
+  Without a limit `send` and `batch` still accept 8 MiB. See ADR 0030.
 - `http_gun.with_body_limit` takes two arguments, and a body over the limit
   always fails. The type `http_gun.Overflow` (`Fail`, `Truncate`) and the field
   `Buffered.truncated` are removed. Every call needs an edit, so the compiler

@@ -192,7 +192,6 @@ fn timeouts(from setting: config.Setting) -> List(#(config.Setting, Setter)) {
     | config.MaxHeaderBytes
     | config.MaxHeaderCount
     | config.MaxBufferedBytes
-    | config.MaxResponseBodyBytes
     | config.MaxBatchBytes -> []
   }
 }

@@ -107,9 +107,8 @@ pub type LimitKind {
   /// (`config.with_max_buffered_bytes`).
   BufferedBytes
   /// Bytes of one response body: the view's limit, however the body is read
-  /// (`http_gun.with_body_limit`), the limit `send` and `batch` collect up to
-  /// (`config.with_max_response_body_bytes`), or the one given to
-  /// `body.collect`.
+  /// (`http_gun.with_body_limit`), the 8 MiB `send` and `batch` accept without
+  /// one, or the limit given to `body.collect`.
   ResponseBodyBytes
   /// Body bytes retained by one `batch` call (`config.with_max_batch_bytes`).
   BatchBytes

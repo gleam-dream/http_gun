@@ -33,6 +33,64 @@ pub fn expired_deadline_refuses_before_submission_test() {
   http_gun.stop(client)
 }
 
+// A library that receives an application's view adds its own deadline: the
+// earlier one ends the request, whichever was set first.
+pub fn earliest_view_deadline_ends_the_request_test() {
+  let #(port, server) = gated()
+  let assert Ok(client) = http_gun.start(local_config())
+  let soon = deadline.after(duration.milliseconds(200))
+  let late = deadline.after(duration.seconds(20))
+  let expired = error.new(error.DeadlineExceeded, error.MaybeSent)
+  let started = now()
+  client
+  |> http_gun.with_deadline(soon)
+  |> http_gun.with_deadline(late)
+  |> http_gun.send(req(port))
+  |> should.equal(Error(expired))
+  { now() - started < 5000 } |> should.be_true
+  closed(server) |> should.be_true
+  let #(port, server) = gated()
+  let started = now()
+  client
+  |> http_gun.with_deadline(late)
+  |> http_gun.with_deadline(deadline.after(duration.milliseconds(200)))
+  |> http_gun.send(req(port))
+  |> should.equal(Error(expired))
+  { now() - started < 5000 } |> should.be_true
+  closed(server) |> should.be_true
+  http_gun.stop(client)
+}
+
+// Either token of a view ends its request; the other stays usable.
+pub fn view_keeps_the_tokens_it_already_has_test() {
+  let assert Ok(client) = http_gun.start(local_config())
+  let cancelled_by = fn(choose) {
+    use application <- cancellation.with_token
+    use library <- cancellation.with_token
+    let #(port, server) = gated()
+    let view =
+      client
+      |> http_gun.with_cancellation(application)
+      |> http_gun.with_cancellation(library)
+      |> http_gun.with_cancellation(library)
+    let result = process.new_subject()
+    let _ =
+      process.spawn_unlinked(fn() {
+        process.send(result, http_gun.send(view, req(port)))
+      })
+    await_request(server)
+    let #(chosen, other) = choose(application, library)
+    cancellation.cancel(chosen)
+    process.receive(result, 1000)
+    |> should.equal(Ok(Error(error.new(error.Cancelled, error.MaybeSent))))
+    cancellation.is_cancelled(other) |> should.be_false
+    closed(server) |> should.be_true
+  }
+  cancelled_by(fn(application, library) { #(application, library) })
+  cancelled_by(fn(application, library) { #(library, application) })
+  http_gun.stop(client)
+}
+
 fn oversized_script() -> #(request.Request(BitArray), testing.Exchange) {
   let req = request.new() |> request.set_body(<<>>)
   let reply =
@@ -90,7 +148,7 @@ pub fn fail_overflow_keeps_status_and_redacted_headers_test() {
   http_gun.stop(client)
 }
 
-pub fn per_request_collect_limit_replaces_client_limit_test() {
+pub fn collected_body_fails_only_past_the_view_limit_test() {
   let #(req, exchange) = oversized_script()
   let assert Ok(client) = playback([exchange, exchange], config.default())
   // An oversized collected body fails with the response status.
@@ -103,13 +161,8 @@ pub fn per_request_collect_limit_replaces_client_limit_test() {
     |> error.with_status(200)
     |> error.with_headers([#("x-receipt", "accepted")]),
   ))
-  let wide = fn(client) { client |> http_gun.with_body_limit(6) }
-  let assert Ok(buffered) = http_gun.send(wide(client), req)
-  buffered.response.body |> should.equal(<<"abcdef":utf8>>)
-  http_gun.stop(client)
-  let settings = config.default() |> config.with_max_response_body_bytes(2)
-  let assert Ok(client) = playback([exchange], settings)
-  let assert Ok(buffered) = http_gun.send(wide(client), req)
+  let assert Ok(buffered) =
+    http_gun.send(client |> http_gun.with_body_limit(6), req)
   buffered.response.body |> should.equal(<<"abcdef":utf8>>)
   http_gun.stop(client)
 }

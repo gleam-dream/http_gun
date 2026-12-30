@@ -32,11 +32,19 @@
 ////   |> http_gun.with_correlation(order)
 //// ```
 ////
-//// Every request has a deadline: 30 seconds from the call, replaced by
-//// `with_timeout` or `with_deadline`, shorter or longer. The calling process
-//// enforces it: it stops waiting shortly after the deadline even when the
-//// client cannot answer, and drops any later answer. The connect, pool and
-//// idle timeouts still apply within it.
+//// Every request has a deadline: 30 seconds from the call, or what
+//// `with_timeout` and `with_deadline` set. The calling process enforces it:
+//// it stops waiting shortly after the deadline even when the client cannot
+//// answer, and drops any later answer. The connect, pool and idle timeouts
+//// still apply within it.
+////
+//// An application can pass a view to a library and keep the bounds it set.
+//// `with_deadline`, `with_cancellation`, `with_body_limit` and
+//// `with_destination` only add: the earliest deadline ends a request, any
+//// token cancels it, the smallest body limit applies and every destination
+//// policy must admit it. `with_timeout`, `with_idle_timeout` and
+//// `with_correlation` set one value, and the latest call wins.
+////
 //// `with_destination` can only narrow the destinations the client admits.
 //// A client that serves several tenants admits the union of their
 //// destinations, which any call holding the handle without a view reaches;
@@ -193,11 +201,10 @@ pub fn stop(client: Client) -> Nil {
 }
 
 /// Send a request and collect its response, up to the view's body limit
-/// (`with_body_limit`) or, without one, `config.with_max_response_body_bytes`.
-/// An oversized body fails with `LimitExceeded(ResponseBodyBytes, ..)`. Every
-/// failure after the head arrived keeps the status (`error.status`) and the
-/// headers after the client's redaction (`error.headers`). The body is closed
-/// on every path.
+/// (`with_body_limit`) or, without one, 8 MiB. An oversized body fails with
+/// `LimitExceeded(ResponseBodyBytes, ..)`. Every failure after the head
+/// arrived keeps the status (`error.status`) and the headers after the
+/// client's redaction (`error.headers`). The body is closed on every path.
 pub fn send(
   client: Client,
   req: Request(BitArray),
@@ -329,16 +336,14 @@ pub fn with_timeout(client: Client, timeout: Duration) -> Client {
 }
 
 /// End every request made through this view by an absolute deadline shared
-/// across calls. It replaces the default request timeout; combined with
-/// `with_timeout`, the earlier of the two applies.
+/// across calls, instead of the default 30 seconds. Of several deadlines on
+/// one view the earliest applies, so a library that adds its own never extends
+/// the application's. Combined with `with_timeout`, the earlier of the two
+/// ends the request.
 pub fn with_deadline(client: Client, deadline: deadline.Deadline) -> Client {
   use view <- change_view(client)
-  pool.View(
-    ..view,
-    deadline: Some(
-      bridge.now() + settings.milliseconds(deadline.remaining(deadline)),
-    ),
-  )
+  let until = bridge.now() + settings.milliseconds(deadline.remaining(deadline))
+  pool.View(..view, deadline: Some(smallest(view.deadline, until)))
 }
 
 /// Replace the client's idle timeout for this view: the longest gap without
@@ -350,22 +355,12 @@ pub fn with_idle_timeout(client: Client, timeout: config.Timeout) -> Client {
   pool.View(..view, idle: Some(config.bound(timeout)))
 }
 
-/// Replace this view's cancellation tokens with `token`. Unfinished requests
-/// through the resulting view cancel when that token is cancelled. Other views
-/// and tokens remain unchanged. Cancellation never enters cassette matching.
+/// Cancel unfinished requests made through this view when `token` is
+/// cancelled. The view keeps the tokens it already has and any of them ends a
+/// request, so a library that adds its own never detaches the application's.
+/// Adding a token twice has no further effect. Other views and tokens remain
+/// unchanged. Cancellation never enters cassette matching.
 pub fn with_cancellation(client: Client, token: cancellation.Token) -> Client {
-  use view <- change_view(client)
-  pool.View(..view, tokens: [token])
-}
-
-/// Add an independent cancellation token while retaining this view's tokens.
-/// Cancellation by any retained token ends unfinished requests through this
-/// view. Adding the same token twice has no additional effect. This pure view
-/// operation starts no process, changes no other view and never cancels a token.
-pub fn with_additional_cancellation(
-  client: Client,
-  token: cancellation.Token,
-) -> Client {
   use view <- change_view(client)
   case list.contains(view.tokens, token) {
     True -> view
@@ -380,9 +375,9 @@ pub fn with_additional_cancellation(
 /// fit.
 ///
 /// Of several limits on one view the smallest applies, so a library that
-/// adds its own limit never lifts the application's. For `send` and `batch`
-/// the view's limit takes the place of `config.with_max_response_body_bytes`,
-/// larger or smaller; without a view limit a streamed body has no size limit.
+/// adds its own limit never lifts the application's. Without a limit, `send`
+/// and `batch` accept 8 MiB and a streamed body has no size limit; a limit
+/// takes the place of those 8 MiB, larger or smaller.
 /// Set a limit on the view that needs it, not on a client that also carries
 /// long streams:
 ///
@@ -394,11 +389,7 @@ pub fn with_additional_cancellation(
 /// `InvalidRequest(InvalidBodyLimit)` before it is sent.
 pub fn with_body_limit(client: Client, bytes: Int) -> Client {
   use view <- change_view(client)
-  let limit = case view.body_limit {
-    Some(current) -> int.min(current, bytes)
-    None -> bytes
-  }
-  pool.View(..view, body_limit: Some(limit))
+  pool.View(..view, body_limit: Some(smallest(view.body_limit, bytes)))
 }
 
 /// Narrow the destinations of this view: a request must satisfy the client's
@@ -451,4 +442,11 @@ pub fn correlation(client: Client) -> Option(Correlation) {
 
 fn change_view(client: Client, change: fn(pool.View) -> pool.View) -> Client {
   pool.with_view(client, change(pool.view(client)))
+}
+
+fn smallest(current: Option(Int), added: Int) -> Int {
+  case current {
+    Some(current) -> int.min(current, added)
+    None -> added
+  }
 }
