@@ -557,7 +557,7 @@ pub fn queued_deadlines_remove_entries_and_restore_capacity_test() {
   queued(client, 32, 1000) |> should.be_true
   list.each(list.repeat(Nil, 32), fn(_) {
     let assert Ok(Error(failure)) = process.receive(done, 1000)
-    error.reason(failure) |> should.equal(error.DeadlineExceeded)
+    error.reason(failure) |> should.equal(error.RequestTimeout)
     error.evidence(failure) |> should.equal(error.NotSent)
   })
   queued(client, 0, 1000) |> should.be_true
@@ -672,7 +672,7 @@ pub fn a_preparation_keeps_its_own_connect_budget_test() {
   process.send(second_gate, Nil)
   let assert Ok(Ok(_)) = process.receive(second, 3000)
   let assert Ok(Error(failure)) = process.receive(first, 3000)
-  error.reason(failure) |> should.equal(error.DeadlineExceeded)
+  error.reason(failure) |> should.equal(error.RequestTimeout)
   process.send(first_gate, Nil)
   http_gun.stop(client)
 }

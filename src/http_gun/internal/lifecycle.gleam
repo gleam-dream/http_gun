@@ -96,7 +96,8 @@ pub fn termination(outcome: Result(a, error.Failure)) -> telemetry.Milestone {
     Error(failure) ->
       case error.reason(failure) {
         error.Cancelled | error.Closed -> telemetry.LocallyCancelled
-        error.DeadlineExceeded -> telemetry.DeadlineExpired
+        error.RequestTimeout | error.DeadlineExceeded ->
+          telemetry.DeadlineExpired
         _ -> telemetry.Failed
       }
   })

@@ -282,7 +282,7 @@ pub fn with_response(
 /// fails and requests not yet sent fail with `LimitExceeded(BatchBytes, ..)`
 /// and `NotSent`. The batch reads that limit from the client first; when the
 /// client does not answer by the view's deadline, no request runs and every
-/// position fails with `DeadlineExceeded` and `NotSent`.
+/// position fails with `NotSent` and `RequestTimeout` or `DeadlineExceeded`.
 pub fn batch(
   client: Client,
   requests: List(Request(BitArray)),
@@ -290,7 +290,8 @@ pub fn batch(
 ) -> Result(List(Result(Buffered, Failure)), Failure) {
   // Without the limit no request runs: each position carries the failure
   // that withheld it, `ClientClosed` from a stopped client or
-  // `DeadlineExceeded` from one that did not answer in time.
+  // `RequestTimeout` or `DeadlineExceeded` from one that did not answer in
+  // time.
   let limit =
     pool.settings(client)
     |> result.map(fn(current) { current.limits.batch_bytes })
@@ -328,8 +329,9 @@ pub fn stats(client: Client) -> Result(Stats, Failure) {
 /// byte, replacing the default of 30 seconds, shorter or longer. A long-lived
 /// stream chooses a long timeout and opens a new request when it ends; no
 /// request waits without a bound. Zero or a negative timeout fails the call
-/// at once with `DeadlineExceeded` and `NotSent`. The connect, pool and idle
-/// timeouts still apply.
+/// at once with `RequestTimeout` and `NotSent`. The connect, pool and idle
+/// timeouts still apply. A request it ends fails with `RequestTimeout`, which
+/// `error.is_retryable` may call worth another attempt.
 pub fn with_timeout(client: Client, timeout: Duration) -> Client {
   use view <- change_view(client)
   pool.View(..view, timeout: Some(settings.milliseconds(timeout)))
@@ -339,7 +341,8 @@ pub fn with_timeout(client: Client, timeout: Duration) -> Client {
 /// across calls, instead of the default 30 seconds. Of several deadlines on
 /// one view the earliest applies, so a library that adds its own never extends
 /// the application's. Combined with `with_timeout`, the earlier of the two
-/// ends the request.
+/// ends the request. A request the deadline ends fails with
+/// `DeadlineExceeded`, which is never retryable.
 pub fn with_deadline(client: Client, deadline: deadline.Deadline) -> Client {
   use view <- change_view(client)
   let until = bridge.now() + settings.milliseconds(deadline.remaining(deadline))

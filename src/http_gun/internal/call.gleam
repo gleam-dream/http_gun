@@ -4,6 +4,13 @@ import gleam/int
 import http_gun/error.{type Failure}
 import http_gun/internal/bridge
 
+/// When a request ends, in monotonic milliseconds, and what its failure says
+/// ended it: `RequestTimeout` for the view's timeout, `DeadlineExceeded` for
+/// its absolute deadline.
+pub type Deadline {
+  Deadline(at: Int, reason: error.Reason)
+}
+
 /// How long a caller waits past its deadline for the answer of the process
 /// that enforces that deadline, before ending the wait itself.
 pub const grace = 500

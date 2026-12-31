@@ -192,7 +192,7 @@ fn budgets_and_read_waits() -> Nil {
       req(port),
     )
   let assert Error(failure) = body.next(reply.body)
-  let assert error.DeadlineExceeded = error.reason(failure)
+  let assert error.RequestTimeout = error.reason(failure)
   let assert error.TimedOut = error.kind(failure)
   // The request was sent: retrying is safe only for an idempotent request.
   let assert error.MaybeSent = error.evidence(failure)

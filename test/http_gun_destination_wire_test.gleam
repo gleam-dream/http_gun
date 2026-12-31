@@ -239,7 +239,7 @@ pub fn cancellation_and_body_deadline_leave_long_lived_caller_clean_test() {
       error.reason(failure)
       |> should.equal(case cancel {
         True -> error.Cancelled
-        False -> error.DeadlineExceeded
+        False -> error.RequestTimeout
       })
       await_closed(server) |> should.be_true
       http_gun.stop(client)

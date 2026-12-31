@@ -148,7 +148,7 @@ pub fn zero_peer_capacity_expires_without_submission_test() {
   let assert Ok(_) = http_gun.send(client, req(port, "/capacity-zero"))
   let assert Error(failure) = http_gun.send(client, req(port, "/fast"))
   error.evidence(failure) |> should.equal(error.NotSent)
-  error.reason(failure) |> should.equal(error.DeadlineExceeded)
+  error.reason(failure) |> should.equal(error.RequestTimeout)
   http_gun.stop(client)
 }
 

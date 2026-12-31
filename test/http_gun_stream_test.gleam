@@ -135,11 +135,11 @@ pub fn overall_deadline_is_terminal_test() {
   let assert Error(failure) =
     body.next_within(response.body, duration.milliseconds(1000))
   #(error.reason(failure), error.evidence(failure))
-  |> should.equal(#(error.DeadlineExceeded, error.MaybeSent))
+  |> should.equal(#(error.RequestTimeout, error.MaybeSent))
   error.status(failure) |> should.equal(Some(200))
   body.next_within(response.body, duration.milliseconds(1000))
   |> reason_and_evidence
-  |> should.equal(Error(#(error.DeadlineExceeded, error.MaybeSent)))
+  |> should.equal(Error(#(error.RequestTimeout, error.MaybeSent)))
   closed(server) |> should.be_true
   body.close(response.body)
   http_gun.stop(client)

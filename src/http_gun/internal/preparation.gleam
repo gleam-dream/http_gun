@@ -9,13 +9,15 @@ type Event(value) {
 
 // A finite connection-preparation job, owned by its pool and request budget.
 // Used for DNS and supported Gun readiness inspection. Neither job runs on the
-// pool actor. The linked worker cannot outlive this guardian.
+// pool actor. `failed` is the answer of a job that crashed and `late` of one
+// still running at `until`. The linked worker cannot outlive this guardian.
 pub fn start(
   owner: process.Pid,
   until: Int,
-  failed: error.Reason,
-  work: fn() -> Result(value, error.Reason),
-  reply: fn(process.Pid, Result(value, error.Reason)) -> Nil,
+  failed failed: error.Reason,
+  late late: error.Reason,
+  work work: fn() -> Result(value, error.Reason),
+  reply reply: fn(process.Pid, Result(value, error.Reason)) -> Nil,
 ) -> process.Pid {
   process.spawn_unlinked(fn() {
     process.trap_exits(True)
@@ -33,7 +35,7 @@ pub fn start(
     case received {
       Ok(Stopped) -> Nil
       Ok(Answer(value)) -> reply(process.self(), value)
-      Error(_) -> reply(process.self(), Error(error.DeadlineExceeded))
+      Error(_) -> reply(process.self(), Error(late))
     }
   })
 }
