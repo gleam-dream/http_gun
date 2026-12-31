@@ -329,9 +329,10 @@ pub fn stats(client: Client) -> Result(Stats, Failure) {
 /// byte, replacing the default of 30 seconds, shorter or longer. A long-lived
 /// stream chooses a long timeout and opens a new request when it ends; no
 /// request waits without a bound. Zero or a negative timeout fails the call
-/// at once with `RequestTimeout` and `NotSent`. The connect, pool and idle
-/// timeouts still apply. A request it ends fails with `RequestTimeout`, which
-/// `error.is_retryable` may call worth another attempt.
+/// at once with `NotSent`. The connect, pool and idle timeouts still apply. A
+/// request it ends fails with `RequestTimeout`, which `error.is_retryable` may
+/// call worth another attempt. When a deadline of the view is as early or
+/// earlier, the reason is `DeadlineExceeded` instead.
 pub fn with_timeout(client: Client, timeout: Duration) -> Client {
   use view <- change_view(client)
   pool.View(..view, timeout: Some(settings.milliseconds(timeout)))
