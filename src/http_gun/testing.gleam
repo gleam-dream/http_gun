@@ -298,7 +298,7 @@ pub fn verify(client: http_gun.Client) -> Result(Verdict, VerifyError) {
   case pool.verify(client) {
     Error(failure) ->
       case error.reason(failure) {
-        error.DeadlineExceeded -> Error(NotAnswered)
+        error.RequestTimeout | error.DeadlineExceeded -> Error(NotAnswered)
         _ -> Error(ClientStopped)
       }
     Ok(option.None) -> Error(NotPlayback)

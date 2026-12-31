@@ -4,6 +4,7 @@
 
 Date: 2026-11-25
 Status: Accepted
+Superseded in part by [ADR 0031](0031-a-passed-deadline-is-not-a-timeout.md): a request timeout fails with `RequestTimeout`.
 
 ## Decision
 

@@ -30,6 +30,16 @@ The breaking changes below make the next release 0.6.0.
   view's limit could raise it. Set `http_gun.with_body_limit` on the client
   handle instead, which bounds every body read through it, streams included.
   Without a limit `send` and `batch` still accept 8 MiB. See ADR 0030.
+- A request that the timeout of `http_gun.with_timeout` or the default
+  timeout ends fails with the new reason `RequestTimeout`.
+  `DeadlineExceeded` now means only that the absolute deadline of
+  `http_gun.with_deadline` passed, and `error.is_retryable` answers `False` for
+  it, because every later call through the view fails the same way. It advised
+  a retry before. Both keep the kind `TimedOut`. The compiler does not name
+  matches on `DeadlineExceeded`: change those that mean a timeout to
+  `RequestTimeout`. A failure or cassette stored earlier as
+  `deadline_exceeded` reads back as `DeadlineExceeded`; rename it to
+  `request_timeout` where a timeout was meant. See ADR 0031.
 - `http_gun.with_body_limit` takes two arguments, and a body over the limit
   always fails. The type `http_gun.Overflow` (`Fail`, `Truncate`) and the field
   `Buffered.truncated` are removed. Every call needs an edit, so the compiler

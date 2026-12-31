@@ -33,6 +33,30 @@ pub fn expired_deadline_refuses_before_submission_test() {
   http_gun.stop(client)
 }
 
+// A view can hold a timeout, which each call starts anew, and a deadline,
+// which every call shares. The failure names the one that ended the request,
+// because only a call the timeout ended can succeed when it is sent again.
+pub fn the_failure_names_the_bound_that_ended_the_request_test() {
+  let assert Ok(client) = http_gun.start(local_config())
+  let bounded = fn(timeout, budget) {
+    let #(port, server) = gated()
+    let assert Error(failure) =
+      client
+      |> http_gun.with_timeout(duration.milliseconds(timeout))
+      |> http_gun.with_deadline(deadline.after(duration.milliseconds(budget)))
+      |> http_gun.send(req(port))
+    closed(server) |> should.be_true
+    failure
+  }
+  let timed_out = bounded(200, 20_000)
+  timed_out |> should.equal(error.new(error.RequestTimeout, error.MaybeSent))
+  error.is_retryable(timed_out, idempotent: True) |> should.be_true
+  let expired = bounded(20_000, 200)
+  expired |> should.equal(error.new(error.DeadlineExceeded, error.MaybeSent))
+  error.is_retryable(expired, idempotent: True) |> should.be_false
+  http_gun.stop(client)
+}
+
 // A library that receives an application's view adds its own deadline: the
 // earlier one ends the request, whichever was set first.
 pub fn earliest_view_deadline_ends_the_request_test() {

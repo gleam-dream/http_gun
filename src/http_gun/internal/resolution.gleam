@@ -32,9 +32,10 @@ pub fn start(
   preparation.start(
     owner,
     until,
-    error.ResolutionFailed,
-    fn() { resolve(policies, resolver, origin, until) },
-    reply,
+    failed: error.ResolutionFailed,
+    late: error.ConnectTimeout,
+    work: fn() { resolve(policies, resolver, origin, until) },
+    reply:,
   )
 }
 
@@ -80,7 +81,7 @@ fn resolve(
     }
   }
   case preparation.remaining(until), answer {
-    0, _ -> Error(error.DeadlineExceeded)
+    0, _ -> Error(error.ConnectTimeout)
     _, Error(Nil) | _, Ok([]) -> Error(error.ResolutionFailed)
     _, Ok([first, ..] as addresses) -> {
       use Nil <- result.try(admit(policies, origin, addresses))

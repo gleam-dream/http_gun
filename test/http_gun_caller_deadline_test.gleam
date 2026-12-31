@@ -12,6 +12,7 @@ import gleeunit/should
 import http_gun
 import http_gun/body
 import http_gun/config
+import http_gun/deadline
 import http_gun/error
 import http_gun/testing
 import http_gun_support.{controlled, send_control, serve}
@@ -55,7 +56,7 @@ pub fn blocked_pool_cannot_hold_a_caller_past_its_deadline_test() {
   suspend(pool)
   // A question that submits nothing is bounded the same way.
   http_gun.stats(http_gun.with_timeout(client, duration.milliseconds(100)))
-  |> should.equal(Error(error.new(error.DeadlineExceeded, error.NotSent)))
+  |> should.equal(Error(error.new(error.RequestTimeout, error.NotSent)))
   let outcome = process.new_subject()
   let caller =
     process.spawn(fn() {
@@ -66,7 +67,7 @@ pub fn blocked_pool_cannot_hold_a_caller_past_its_deadline_test() {
       process.receive_forever(done)
     })
   let assert Ok(#(done, Error(failure))) = process.receive(outcome, 2000)
-  error.reason(failure) |> should.equal(error.DeadlineExceeded)
+  error.reason(failure) |> should.equal(error.RequestTimeout)
   error.evidence(failure) |> should.equal(error.MaybeSent)
   // The pool now handles the abandoned request; its answer must not reach
   // the caller. Two round trips let any reply the pool owes be sent first.
@@ -75,6 +76,22 @@ pub fn blocked_pool_cannot_hold_a_caller_past_its_deadline_test() {
   let assert Ok(_) = http_gun.stats(client)
   queued(caller) |> should.equal(0)
   process.send(done, Nil)
+}
+
+pub fn a_caller_that_stops_waiting_names_the_passed_deadline_test() {
+  let assert Ok(req) = request.to("http://localhost:1/")
+  let req = request.set_body(req, <<>>)
+  let #(client, pool) = blocked_client()
+  let until = fn(ms) {
+    http_gun.with_deadline(client, deadline.after(duration.milliseconds(ms)))
+  }
+  suspend(pool)
+  http_gun.stats(until(100))
+  |> should.equal(Error(error.new(error.DeadlineExceeded, error.NotSent)))
+  http_gun.send(until(100), req)
+  |> should.equal(Error(error.new(error.DeadlineExceeded, error.MaybeSent)))
+  testing.verify(until(100)) |> should.equal(Error(testing.NotAnswered))
+  resume(pool)
 }
 
 pub fn blocked_body_owner_cannot_hold_a_reader_past_its_deadline_test() {
@@ -101,7 +118,7 @@ pub fn blocked_body_owner_cannot_hold_a_reader_past_its_deadline_test() {
   suspend(owner)
   process.send(go, Nil)
   let assert Ok(Error(failure)) = process.receive(outcome, 2000)
-  error.reason(failure) |> should.equal(error.DeadlineExceeded)
+  error.reason(failure) |> should.equal(error.RequestTimeout)
   error.evidence(failure) |> should.equal(error.MaybeSent)
   error.status(failure) |> should.equal(option.Some(200))
   resume(owner)
@@ -123,7 +140,7 @@ pub fn zero_timeout_fails_before_anything_is_sent_test() {
       http_gun.with_timeout(client, duration.milliseconds(0)),
       request.set_body(req, <<>>),
     )
-  error.reason(failure) |> should.equal(error.DeadlineExceeded)
+  error.reason(failure) |> should.equal(error.RequestTimeout)
   error.evidence(failure) |> should.equal(error.NotSent)
   http_gun.stop(client)
 }
@@ -161,7 +178,7 @@ pub fn batch_never_runs_without_its_byte_limit_test() {
   let assert Ok(Ok([only])) = process.receive(outcome, 2000)
   // Without its limit the batch would have kept this five-byte body.
   only
-  |> should.equal(Error(error.new(error.DeadlineExceeded, error.NotSent)))
+  |> should.equal(Error(error.new(error.RequestTimeout, error.NotSent)))
 }
 
 fn await_queued(pid: process.Pid, count: Int, tries: Int) -> Nil {
@@ -248,7 +265,7 @@ pub fn a_pool_resumed_after_the_deadline_submits_nothing_test() {
       http_gun.with_timeout(client, duration.milliseconds(100)),
       req,
     )
-  error.reason(failure) |> should.equal(error.DeadlineExceeded)
+  error.reason(failure) |> should.equal(error.RequestTimeout)
   resume(pool)
   // The pool meets the request only after its deadline, so it opens no
   // connection and starts no body owner for it.

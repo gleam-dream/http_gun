@@ -62,7 +62,8 @@ pub type Kind {
   Unavailable
   /// Name resolution, connecting, TLS or the exchange itself failed.
   Network
-  /// A connect, request or idle timeout expired.
+  /// A connect, request or idle timeout expired, or the deadline of the
+  /// view passed. Only a timeout can be worth a retry (`is_retryable`).
   TimedOut
   /// A size limit was exceeded.
   TooLarge
@@ -164,7 +165,12 @@ pub type Reason {
   ConnectTimeout
   ConnectionFailed(TransportCause)
   RequestFailed(TransportCause)
-  /// The request timeout or the per-call deadline expired.
+  /// The request timeout expired: the view's (`http_gun.with_timeout`) or the
+  /// default. Another call gets the whole timeout again.
+  RequestTimeout
+  /// The absolute deadline of the view (`http_gun.with_deadline`) passed.
+  /// Every later call through the view fails the same way, so this failure is
+  /// never retryable.
   DeadlineExceeded
   /// No bytes arrived within the idle timeout while a read was waiting.
   IdleTimeout
@@ -251,7 +257,7 @@ pub fn kind(failure: Failure) -> Kind {
     | RequestFailed(ClientSigningFailed) -> Refused
     ClientClosed | AdmissionFull | PoolTimeout | RecordingClosed -> Unavailable
     ResolutionFailed | ConnectionFailed(_) | RequestFailed(_) -> Network
-    ConnectTimeout | DeadlineExceeded | IdleTimeout -> TimedOut
+    ConnectTimeout | RequestTimeout | DeadlineExceeded | IdleTimeout -> TimedOut
     LimitExceeded(..) -> TooLarge
     Cancelled | Closed -> CancelledLocally
     ReadConflict | WrongOwner -> Misuse
@@ -261,19 +267,20 @@ pub fn kind(failure: Failure) -> Kind {
 
 /// Whether sending the same request again is safe and may succeed.
 ///
-/// A `NotSent` failure of kind `Unavailable`, `Network` or `TimedOut` is
+/// `DeadlineExceeded` is never retryable: the deadline has passed for the next
+/// attempt too. Any other `NotSent` failure of kind `Unavailable`, `Network` or `TimedOut` is
 /// retryable. A `MaybeSent` failure of those kinds is retryable only for an
 /// idempotent request, because the server may already have acted on it. No
 /// other kind is retryable: a `Refused` failure, a signer that did not sign
 /// among them, would be refused again and would ask the signer again. HTTP
 /// Gun itself never retries.
 pub fn is_retryable(failure: Failure, idempotent idempotent: Bool) -> Bool {
-  case kind(failure), failure.evidence {
-    Unavailable, NotSent | Network, NotSent | TimedOut, NotSent -> True
-    Unavailable, MaybeSent | Network, MaybeSent | TimedOut, MaybeSent ->
-      idempotent
+  let transient = case failure.reason, kind(failure) {
+    DeadlineExceeded, _ -> False
+    _, Unavailable | _, Network | _, TimedOut -> True
     _, _ -> False
   }
+  transient && { failure.evidence == NotSent || idempotent }
 }
 
 /// A stable identifier for logs, metrics and stored records, such as
@@ -296,6 +303,7 @@ fn reason_name(reason: Reason) -> String {
     ConnectTimeout -> "connect_timeout"
     ConnectionFailed(cause) -> "connection_failed." <> cause_tag(cause)
     RequestFailed(cause) -> "request_failed." <> cause_tag(cause)
+    RequestTimeout -> "request_timeout"
     DeadlineExceeded -> "deadline_exceeded"
     IdleTimeout -> "idle_timeout"
     ReadConflict -> "read_conflict"
@@ -327,6 +335,7 @@ pub fn describe(failure: Failure) -> String {
     ConnectionFailed(cause) ->
       "Connection failed: " <> transport_description(cause)
     RequestFailed(cause) -> "Request failed: " <> transport_description(cause)
+    RequestTimeout -> "Request timeout exceeded"
     DeadlineExceeded -> "Request deadline exceeded"
     IdleTimeout -> "No bytes received within the idle timeout"
     ReadConflict -> "Another read is pending"
@@ -469,6 +478,7 @@ const plain_reasons = [
   ViewDestinationRequired,
   ResolutionFailed,
   ConnectTimeout,
+  RequestTimeout,
   DeadlineExceeded,
   IdleTimeout,
   ReadConflict,

@@ -244,6 +244,7 @@ fn reasons() -> List(#(error.Reason, error.Kind, String)) {
       #(error.RecordingClosed, error.Unavailable, "recording_closed"),
       #(error.ResolutionFailed, error.Network, "resolution_failed"),
       #(error.ConnectTimeout, error.TimedOut, "connect_timeout"),
+      #(error.RequestTimeout, error.TimedOut, "request_timeout"),
       #(error.DeadlineExceeded, error.TimedOut, "deadline_exceeded"),
       #(error.IdleTimeout, error.TimedOut, "idle_timeout"),
       #(error.ReadConflict, error.Misuse, "read_conflict"),
@@ -273,14 +274,17 @@ fn all_failures() -> List(error.Failure) {
 pub fn kind_and_retryability_truth_table_test() {
   list.each(reasons(), fn(row) {
     let #(reason, kind, _) = row
-    let transient = case kind {
-      error.Unavailable | error.Network | error.TimedOut -> True
-      error.InvalidInput
-      | error.Refused
-      | error.TooLarge
-      | error.CancelledLocally
-      | error.Misuse
-      | error.Playback -> False
+    let transient = case reason, kind {
+      // The same deadline has passed for every later attempt.
+      error.DeadlineExceeded, _ -> False
+      _, error.Unavailable | _, error.Network | _, error.TimedOut -> True
+      _, error.InvalidInput
+      | _, error.Refused
+      | _, error.TooLarge
+      | _, error.CancelledLocally
+      | _, error.Misuse
+      | _, error.Playback
+      -> False
     }
     // #(evidence, idempotent, retryable)
     let table = [

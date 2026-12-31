@@ -415,7 +415,7 @@ pub fn resolution_lifetime_cleanup_test() {
             let assert Ok(Error(failure)) = process.receive(result, 1500)
             let expected = case mode {
               "cancel" -> error.new(error.Cancelled, error.NotSent)
-              "deadline" -> error.new(error.DeadlineExceeded, error.NotSent)
+              "deadline" -> error.new(error.RequestTimeout, error.NotSent)
               "client_death" -> error.new(error.ClientClosed, error.MaybeSent)
               _ -> error.new(error.ClientClosed, error.NotSent)
             }

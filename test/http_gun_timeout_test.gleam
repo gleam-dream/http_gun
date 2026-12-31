@@ -81,7 +81,7 @@ pub fn a_shorter_view_timeout_bounds_dns_too_test() {
     client
     |> http_gun.with_timeout(duration.milliseconds(100))
     |> http_gun.send(named(port))
-  error.reason(failure) |> should.equal(error.DeadlineExceeded)
+  error.reason(failure) |> should.equal(error.RequestTimeout)
   error.evidence(failure) |> should.equal(error.NotSent)
   http_gun.stop(client)
 }

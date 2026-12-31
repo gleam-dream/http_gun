@@ -32,7 +32,7 @@ pub opaque type Body {
     protocol: settings.Negotiated,
     status: Int,
     /// The request deadline, which also bounds each wait for this owner.
-    deadline: Int,
+    deadline: call.Deadline,
     /// How many chunks the reader has received, shared by every copy. Each
     /// read tells the owner this count, so the owner learns whether the
     /// chunk it last sent arrived.
@@ -100,7 +100,7 @@ type CaptureState {
 
 /// Request timing as the pool resolved it for one invocation.
 pub type Timing {
-  Timing(deadline: Int, idle: settings.Bound)
+  Timing(deadline: call.Deadline, idle: settings.Bound)
 }
 
 type State {
@@ -112,7 +112,7 @@ type State {
     capture: CaptureState,
     protocol: settings.Negotiated,
     persistent: Bool,
-    deadline: Int,
+    deadline: call.Deadline,
     deadline_timer: Option(process.Timer),
     idle: settings.Bound,
     idle_ref: Option(reference.Reference),
@@ -180,7 +180,7 @@ pub fn read(body: Body, until: Option(Int)) -> Result(Option(Event), Failure) {
     // The owner is alive but did not answer by the deadline.
     Error(call.Expired) ->
       Error(
-        error.new(error.DeadlineExceeded, MaybeSent)
+        error.new(body.deadline.reason, MaybeSent)
         |> error.with_status(body.status),
       )
   }
@@ -195,7 +195,7 @@ pub fn close(body: Body) -> Nil {
 // still answers at once with what it holds, so the caller allows a grace
 // period from now.
 fn wait_until(body: Body) -> Int {
-  int.max(body.deadline, bridge.now())
+  int.max(body.deadline.at, bridge.now())
 }
 
 pub fn protocol(body: Body) -> settings.Negotiated {
@@ -305,7 +305,8 @@ pub fn start(
       Script(reply) -> Ok(#(Scripted(script_steps(reply)), settings.Offline))
     })
     process.send(subject, Advance)
-    let deadline_timer = Some(call.send_at(subject, timing.deadline, Deadline))
+    let deadline_timer =
+      Some(call.send_at(subject, timing.deadline.at, Deadline))
     let state =
       State(
         subject:,
@@ -391,7 +392,7 @@ fn authority(req: request.Request(a)) -> String {
 }
 
 fn expired(state: State) -> Bool {
-  bridge.now() >= state.deadline
+  bridge.now() >= state.deadline.at
 }
 
 fn failure(state: State, reason: error.Reason) -> Failure {
@@ -414,7 +415,7 @@ fn handle(state: State, message: Message) -> actor.Next(State, Message) {
     Finished(_) | Rejected(_) -> state
     Opening(_) | Reading ->
       case expired(state) {
-        True -> finish(state, Error(failure(state, error.DeadlineExceeded)))
+        True -> finish(state, Error(failure(state, state.deadline.reason)))
         False -> state
       }
   }

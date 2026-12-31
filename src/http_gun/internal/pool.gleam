@@ -167,7 +167,7 @@ type Invocation {
     request: fn() -> request.Request(BitArray),
     origin: Origin,
     entered: Int,
-    deadline: Int,
+    deadline: call.Deadline,
     view: View,
     owner: process.Pid,
   )
@@ -232,11 +232,12 @@ fn query(
   client: Client,
   make: fn(process.Subject(Result(value, Failure))) -> Message,
 ) -> Result(value, Failure) {
-  case call.ask(client.subject, make, deadline(client.view, bridge.now())) {
+  let deadline = deadline(client.view, bridge.now())
+  case call.ask(client.subject, make, deadline.at) {
     Ok(answer) -> answer
     Error(call.NotRunning) | Error(call.Lost) ->
       Error(error.new(error.ClientClosed, NotSent))
-    Error(call.Expired) -> Error(error.new(error.DeadlineExceeded, NotSent))
+    Error(call.Expired) -> Error(error.new(deadline.reason, NotSent))
   }
 }
 
@@ -259,8 +260,8 @@ pub fn open(
     True -> Error(error.new(error.Cancelled, NotSent))
     False -> Ok(Nil)
   })
-  use Nil <- result.try(case deadline <= entered {
-    True -> Error(error.new(error.DeadlineExceeded, NotSent))
+  use Nil <- result.try(case deadline.at <= entered {
+    True -> Error(error.new(deadline.reason, NotSent))
     False -> Ok(Nil)
   })
   use Nil <- result.try(case view.body_limit {
@@ -292,7 +293,7 @@ pub fn open(
           reply,
         ),
       )
-      let outcome = await(reply, monitor, None, deadline + call.grace)
+      let outcome = await(reply, monitor, None, deadline)
       process.demonitor_process(monitor)
       // Whatever ended the wait, a later answer is dropped by the runtime.
       call.retire(reply)
@@ -306,12 +307,18 @@ const default_timeout = 30_000
 
 // The absolute time by which a request made through `view` ends. Every
 // request has one: the caller's own process stops waiting shortly after it.
-fn deadline(view: View, entered: Int) -> Int {
+// When the view's deadline and its timeout end together the deadline is the
+// reason, because no later call can succeed.
+fn deadline(view: View, entered: Int) -> call.Deadline {
+  let timeout = fn(timeout) {
+    call.Deadline(entered + timeout, error.RequestTimeout)
+  }
+  let absolute = fn(at) { call.Deadline(at, error.DeadlineExceeded) }
   case view.deadline, view.timeout {
-    Some(at), Some(timeout) -> int.min(at, entered + timeout)
-    Some(at), None -> at
-    None, Some(timeout) -> entered + timeout
-    None, None -> entered + default_timeout
+    Some(at), Some(after) if entered + after < at -> timeout(after)
+    Some(at), _ -> absolute(at)
+    None, Some(after) -> timeout(after)
+    None, None -> timeout(default_timeout)
   }
 }
 
@@ -325,13 +332,13 @@ type Waited {
 // after it only the body owner does, so both are monitored and neither death
 // leaves the caller waiting. A reply the owner sent before dying precedes its
 // exit signal and is still taken. The pool and the owner answer at the
-// deadline; `until` lies a little later, so the caller ends a wait that a
-// live but stuck process never answers.
+// deadline; the caller waits a little longer, so it ends a wait that a live
+// but stuck process never answers.
 fn await(
   reply: process.Subject(Answer),
   pool: process.Monitor,
   owner: Option(process.Monitor),
-  until: Int,
+  deadline: call.Deadline,
 ) -> Result(Opened, Failure) {
   let selector =
     process.new_selector()
@@ -342,9 +349,9 @@ fn await(
       process.select_specific_monitor(selector, monitor, fn(_) { OwnerDown })
     None -> selector
   }
-  case call.receive_until(selector, until) {
+  case call.receive_until(selector, deadline.at + call.grace) {
     Ok(Reply(Launched(pid))) ->
-      await(reply, pool, Some(process.monitor(pid)), until)
+      await(reply, pool, Some(process.monitor(pid)), deadline)
     Ok(Reply(Answered(outcome))) -> {
       option.map(owner, process.demonitor_process)
       outcome
@@ -367,7 +374,7 @@ fn await(
     // deadline. It may have submitted the request.
     Error(Nil) -> {
       option.map(owner, process.demonitor_process)
-      Error(error.new(error.DeadlineExceeded, MaybeSent))
+      Error(error.new(deadline.reason, MaybeSent))
     }
   }
 }
@@ -528,8 +535,8 @@ fn handle(state: State, message: Message) -> actor.Next(State, Message) {
         None -> actor.continue(state)
         Some(p) -> {
           let now = bridge.now()
-          let reason = case p.deadline <= now {
-            True -> error.DeadlineExceeded
+          let reason = case p.deadline.at <= now {
+            True -> p.deadline.reason
             False -> error.PoolTimeout
           }
           reject(p, reason)
@@ -859,7 +866,7 @@ fn prepare(state: State, p: Pending) -> #(State, Pending) {
     )
   // The request that opens a connection may wait for it to connect.
   let _ = process.cancel_timer(p.timer)
-  let until = int.min(p.deadline, int.max(p.pool_until, connect_until + 1))
+  let until = int.min(p.deadline.at, int.max(p.pool_until, connect_until + 1))
   let timer = call.send_at(state.self, until, Expire(p.id))
   #(
     State(..state, connections: [
@@ -921,9 +928,10 @@ fn admit_eligible(
         preparation.start(
           process.self(),
           p.pool_until,
-          error.ConnectionFailed(error.UnknownTransport),
-          fn() { Ok(bridge.reusable(pid)) },
-          fn(worker, result) {
+          failed: error.ConnectionFailed(error.UnknownTransport),
+          late: error.PoolTimeout,
+          work: fn() { Ok(bridge.reusable(pid)) },
+          reply: fn(worker, result) {
             process.send(self, CheckedConnection(pid, worker, result))
           },
         )
@@ -1016,14 +1024,14 @@ fn settle(p: Pending) -> Nil {
 
 fn admit(state: State, p: Pending) -> Admission {
   let cancelled = list.any(p.cancellation, cancellation.is_cancelled)
-  let expired = bridge.now() >= p.deadline
+  let expired = bridge.now() >= p.deadline.at
   case cancelled, expired {
     True, _ -> {
       reject(p, error.Cancelled)
       Taken(state)
     }
     False, True -> {
-      reject(p, error.DeadlineExceeded)
+      reject(p, p.deadline.reason)
       Taken(state)
     }
     False, False ->
@@ -1242,7 +1250,7 @@ fn open_request(
       let deadline = invocation.deadline
       let now = bridge.now()
       let pool_until = now + state.config.pool_timeout
-      let first = int.min(deadline, pool_until)
+      let first = int.min(deadline.at, pool_until)
       let id = reference.new()
       let timer = call.send_at(state.self, first, Expire(id))
       let p =
@@ -1498,8 +1506,6 @@ fn resolved(
       let group = pending.ForOrigin(connection.origin)
       case answer, pending.first(state.pending, group) {
         _, Error(_) -> without
-        Error(error.DeadlineExceeded), _ ->
-          fail_reason(without, group, error.ConnectTimeout)
         Error(reason), _ -> fail_reason(without, group, reason)
         // The connection serves whichever waiter takes it first, so only its
         // own connect budget bounds it, never a waiter's deadline.

@@ -11,6 +11,7 @@ import gleam/option.{type Option, None, Some}
 import http_gun/cancellation
 import http_gun/destination
 import http_gun/error.{type Failure}
+import http_gun/internal/call
 import http_gun/internal/lifecycle
 import http_gun/internal/owner
 import http_gun/internal/recorder
@@ -34,7 +35,7 @@ pub type Pending {
     reply: fn(Result(response.Response(owner.Body), Failure)) -> Nil,
     /// Run by the body owner, in its own process, once it holds `reply`.
     launched: fn() -> Nil,
-    deadline: Int,
+    deadline: call.Deadline,
     pool_until: Int,
     idle: settings.Bound,
     policies: List(destination.Policy),

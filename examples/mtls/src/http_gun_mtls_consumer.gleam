@@ -695,7 +695,7 @@ fn signer_renegotiation() {
     |> http_gun.start
   let client = http_gun.with_timeout(client, duration.milliseconds(500))
   let assert Error(failure) = http_gun.send(client, renegotiate)
-  let assert error.DeadlineExceeded = error.reason(failure)
+  let assert error.RequestTimeout = error.reason(failure)
   let assert error.MaybeSent = error.evidence(failure)
   credentials_absent(error.describe(failure))
   let assert 1 = requests(0)
