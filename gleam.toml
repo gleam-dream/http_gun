@@ -40,6 +40,6 @@ path = "changelog.html"
 source = "./CHANGELOG.md"
 
 [[documentation.pages]]
-title = "Migrating from 0.3"
+title = "Migration guide"
 path = "migration.html"
 source = "./docs/MIGRATION.md"

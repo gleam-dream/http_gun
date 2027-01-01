@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 - 2027-01-01
 
-The breaking changes below make the next release 0.6.0.
+> Read the [migration guide](https://github.com/gleam-dream/http_gun/blob/main/docs/MIGRATION.md#migrating-from-http-gun-05-to-06)
+> before you upgrade from 0.5. The compiler does not find every change below.
 
 ### Breaking
 
