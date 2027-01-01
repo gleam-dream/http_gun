@@ -69,7 +69,7 @@ fn first_bytes(
 }
 ```
 
-The function reads until it has more than `wanted` bytes or the body ends. It can therefore tell a body of exactly 1,024 bytes from a longer one, as `truncated` did. A read that fails before that point returns the failure, as `send` did.
+The function reads until it has more than `wanted` bytes or the body ends. It can therefore tell a body of exactly 1,024 bytes from a longer one, as `truncated` did. A read that fails before that point returns the failure, as `send` did, but `error.headers` is empty for it. If you read a header such as `retry-after` from the failure, take it from `response.headers` instead. Those headers are not redacted, so do not log or store them whole.
 
 ## The body limit is set on a view only
 
