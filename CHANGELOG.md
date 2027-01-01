@@ -52,6 +52,15 @@
   | `with_body_limit(client, n, Truncate)` | `open`, read chunks with `body.next`, keep what you need, `body.close` |
   | `buffered.truncated`                   | remove it; it was `True` only under `Truncate`                         |
 
+  The migration guide has a reader that returns the first bytes of a body and
+  whether it has more.
+
+### New variants
+
+- `error.Reason`: `RequestTimeout`. The timeout of `http_gun.with_timeout` or
+  the default timeout ended the request. Its name is `request_timeout` and its
+  kind is `error.TimedOut`.
+
 ### Changed
 
 - A body that passes a view's limit is reported as `Failed` in lifecycle

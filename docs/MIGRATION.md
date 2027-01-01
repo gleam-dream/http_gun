@@ -33,13 +33,13 @@ let client = http_gun.with_body_limit(client, 1_048_576, http_gun.Fail)
 let client = http_gun.with_body_limit(client, 1_048_576)
 ```
 
-If you used `Truncate` to read only the start of a body, open the response, read the chunks that you need and close it:
+If you used `Truncate` to read only the start of a body, open the response, read the chunks that you need and close it. Open it on a client without a body limit. In 0.5 the limit of the preview replaced an earlier one. In 0.6 the earlier limit still applies, and a body over it can end the read with `LimitExceeded`.
 
 ```gleam
 // 0.5
 let preview = http_gun.with_body_limit(client, 1024, http_gun.Truncate)
 use reply <- result.map(http_gun.send(preview, request))
-reply.response.body
+#(reply.response.body, reply.truncated)
 
 // 0.6
 use response <- result.try(http_gun.open(client, request))
@@ -47,26 +47,29 @@ let start = first_bytes(response.body, 1024, <<>>)
 body.close(response.body)
 start
 
+/// The first `wanted` bytes, and whether the body has more.
 fn first_bytes(
   from: body.Body,
   wanted: Int,
   read: BitArray,
-) -> Result(BitArray, error.Failure) {
-  case bit_array.byte_size(read) >= wanted {
-    True ->
-      bit_array.slice(read, 0, wanted)
-      |> result.unwrap(read)
-      |> Ok
+) -> Result(#(BitArray, Bool), error.Failure) {
+  case bit_array.byte_size(read) > wanted {
+    True -> {
+      let start = bit_array.slice(read, 0, wanted) |> result.unwrap(read)
+      Ok(#(start, True))
+    }
     False ->
       case body.next(from) {
         Ok(body.Chunk(chunk)) ->
           first_bytes(from, wanted, bit_array.append(read, chunk))
-        Ok(body.End(..)) -> Ok(read)
+        Ok(body.End(..)) -> Ok(#(read, False))
         Error(failure) -> Error(failure)
       }
   }
 }
 ```
+
+The function reads until it has more than `wanted` bytes or the body ends. It can therefore tell a body of exactly 1,024 bytes from a longer one, as `truncated` did. A read that fails before that point returns the failure, as `send` did.
 
 ## The body limit is set on a view only
 
