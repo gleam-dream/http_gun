@@ -1,3 +1,176 @@
+# Migrating HTTP Gun
+
+| From | To  | Read                                                                    |
+| ---- | --- | ----------------------------------------------------------------------- |
+| 0.5  | 0.6 | [Migrating from HTTP Gun 0.5 to 0.6](#migrating-from-http-gun-05-to-06) |
+| 0.3  | 0.4 | [Migrating from HTTP Gun 0.3 to 0.4](#migrating-from-http-gun-03-to-04) |
+
+The [changelog](https://github.com/gleam-dream/http_gun/blob/main/CHANGELOG.md) lists the changes of every other version.
+
+# Migrating from HTTP Gun 0.5 to 0.6
+
+Change the dependency to `http_gun >= 0.6.0 and < 0.7.0` in `gleam.toml`. The compiler finds the first two changes. **It does not find the last three**, so search for the functions they name.
+
+| Change                                                                                | Who must act                                                              |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| [A body over the limit always fails](#a-body-over-the-limit-always-fails)             | Everyone who calls `http_gun.with_body_limit` or reads `truncated`        |
+| [The body limit is set on a view only](#the-body-limit-is-set-on-a-view-only)         | Code that calls `config.with_max_response_body_bytes`                     |
+| [A body limit bounds streams too](#a-body-limit-bounds-streams-too)                   | Code that sets a body limit and calls `open` or `with_response`           |
+| [A view keeps the limits it already has](#a-view-keeps-the-limits-it-already-has)     | Code that sets a deadline, a token or a body limit on a view that has one |
+| [A timeout is no longer `DeadlineExceeded`](#a-timeout-is-no-longer-deadlineexceeded) | Code that matches `DeadlineExceeded`, or stores failures or cassettes     |
+
+## A body over the limit always fails
+
+**What changed.** `http_gun.with_body_limit` takes two arguments. The type `http_gun.Overflow`, with `Fail` and `Truncate`, and the field `Buffered.truncated` are removed. A body over the limit fails with `LimitExceeded(ResponseBodyBytes, ..)`.
+
+**What to do.** Remove `Fail`:
+
+```gleam
+// 0.5
+let client = http_gun.with_body_limit(client, 1_048_576, http_gun.Fail)
+
+// 0.6
+let client = http_gun.with_body_limit(client, 1_048_576)
+```
+
+If you used `Truncate` to read only the start of a body, open the response, read the chunks that you need and close it. Open it on a client without a body limit. In 0.5 the limit of the preview replaced an earlier one. In 0.6 the earlier limit still applies, and a body over it can end the read with `LimitExceeded`.
+
+```gleam
+// 0.5
+let preview = http_gun.with_body_limit(client, 1024, http_gun.Truncate)
+use reply <- result.map(http_gun.send(preview, request))
+#(reply.response.body, reply.truncated)
+
+// 0.6
+use response <- result.try(http_gun.open(client, request))
+let start = first_bytes(response.body, 1024, <<>>)
+body.close(response.body)
+start
+
+/// The first `wanted` bytes, and whether the body has more.
+fn first_bytes(
+  from: body.Body,
+  wanted: Int,
+  read: BitArray,
+) -> Result(#(BitArray, Bool), error.Failure) {
+  case bit_array.byte_size(read) > wanted {
+    True -> {
+      let start = bit_array.slice(read, 0, wanted) |> result.unwrap(read)
+      Ok(#(start, True))
+    }
+    False ->
+      case body.next(from) {
+        Ok(body.Chunk(chunk)) ->
+          first_bytes(from, wanted, bit_array.append(read, chunk))
+        Ok(body.End(..)) -> Ok(#(read, False))
+        Error(failure) -> Error(failure)
+      }
+  }
+}
+```
+
+The function reads until it has more than `wanted` bytes or the body ends. It can therefore tell a body of exactly 1,024 bytes from a longer one, as `truncated` did. A read that fails before that point returns the failure, as `send` did, but `error.headers` is empty for it. If you read a header such as `retry-after` from the failure, take it from `response.headers` instead. Those headers are not redacted, so do not log or store them whole.
+
+## The body limit is set on a view only
+
+**What changed.** `config.with_max_response_body_bytes` and the setting `config.MaxResponseBodyBytes` are removed.
+
+**Why.** The setting bounded `send` and `batch` but not streams, and a view could raise it.
+
+**What to do.** Set the limit on the client handle that the application shares. Without a limit, `send` and `batch` still accept 8 MiB:
+
+```gleam
+// 0.5
+let settings =
+  config.default() |> config.with_max_response_body_bytes(1_048_576)
+use client <- result.map(http_gun.start(settings))
+client
+
+// 0.6
+use client <- result.map(http_gun.start(config.default()))
+http_gun.with_body_limit(client, 1_048_576)
+```
+
+For a supervised client, apply the limit to the handle from `http_gun.named`, because views are not stored in the pool.
+
+## A body limit bounds streams too
+
+**What changed.** The body limit of a view bounds every response read through it. It applied to `send` and `batch`, and `open` and `with_response` ignored it without an error. A reader now receives the chunks that fit, and then the failure `LimitExceeded(ResponseBodyBytes, ..)` with the status of the response. Lifecycle events report such a body as `Failed`, where they reported `LocallyCancelled`.
+
+**What to do.** Look for views with a body limit that also carry long streams, such as server-sent events. Set the limit only on the view for the other calls:
+
+```gleam
+// 0.5: the stream ignored the limit
+let client = http_gun.with_body_limit(client, 1_048_576, http_gun.Fail)
+http_gun.open(client, events)
+
+// 0.6
+let downloads = http_gun.with_body_limit(client, 1_048_576)
+http_gun.open(client, events)
+```
+
+Libraries that you give a client to read through it too. Give them a client without the limit, unless they should obey it.
+
+## A view keeps the limits it already has
+
+**What changed.** A call on a view can only make it stricter:
+
+| Function            | 0.5                                   | 0.6                                 |
+| ------------------- | ------------------------------------- | ----------------------------------- |
+| `with_deadline`     | the last deadline replaced the others | the earliest deadline applies       |
+| `with_cancellation` | the last token replaced the others    | every token can cancel the requests |
+| `with_body_limit`   | the last limit replaced the others    | the smallest limit applies          |
+
+`http_gun.with_additional_cancellation` is removed, because `with_cancellation` now does the same.
+
+**Why.** A library that set its own deadline or token on the client of an application removed the application's, and nothing reported it.
+
+**What to do.** Replace `with_additional_cancellation` with `with_cancellation`. Then look for code that gives a view more time, another token or a larger limit. Start from the client without the limit instead:
+
+```gleam
+// 0.5: the second deadline replaced the first
+let brief = http_gun.with_deadline(client, soon)
+let long = http_gun.with_deadline(brief, late)
+
+// 0.6
+let brief = http_gun.with_deadline(client, soon)
+let long = http_gun.with_deadline(client, late)
+```
+
+`with_timeout` and `with_idle_timeout` still replace the earlier value.
+
+## A timeout is no longer `DeadlineExceeded`
+
+**What changed.** A request that runs out of time has one of two reasons:
+
+| Reason             | What ended the request                                              | `error.is_retryable`                                     |
+| ------------------ | ------------------------------------------------------------------- | -------------------------------------------------------- |
+| `RequestTimeout`   | the time of `with_timeout`, or the default of 30 seconds            | `True` if nothing was sent, or for an idempotent request |
+| `DeadlineExceeded` | the deadline that the application set with `http_gun.with_deadline` | `False`                                                  |
+
+Both were `DeadlineExceeded`, and both keep the kind `TimedOut`.
+
+**Why.** After a timeout, the next request has the whole time again. After a passed deadline, every later request through that view fails. A retry loop that followed `is_retryable` repeated requests that could not be sent.
+
+**What to do.** Code that asks `error.kind` or `error.is_retryable` needs no change. If you match `DeadlineExceeded`, decide which of the two you mean:
+
+```gleam
+// 0.5
+case error.reason(failure) {
+  error.DeadlineExceeded -> too_slow()
+  _ -> failed(failure)
+}
+
+// 0.6
+case error.reason(failure) {
+  error.RequestTimeout -> too_slow()
+  error.DeadlineExceeded -> out_of_time()
+  _ -> failed(failure)
+}
+```
+
+A failure or a cassette that an earlier version stored as `deadline_exceeded` reads back as `DeadlineExceeded`. Rename it to `request_timeout` where a timeout was meant. Search dashboards and alerts for the old name too.
+
 # Migrating from HTTP Gun 0.3 to 0.4
 
 HTTP Gun 0.4.0 is a breaking release. Change the dependency to `http_gun >= 0.4.0 and < 0.5.0` in `gleam.toml`, and `sinal` to `>= 0.2.0 and < 0.3.0` if the application depends on Sinal directly. Then work through the sections below in order. The first one affects most applications.

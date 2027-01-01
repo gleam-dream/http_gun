@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 - 2027-01-01
 
-The breaking changes below make the next release 0.6.0.
+> Read the [migration guide](https://github.com/gleam-dream/http_gun/blob/main/docs/MIGRATION.md#migrating-from-http-gun-05-to-06)
+> before you upgrade from 0.5. The compiler does not find every change below.
 
 ### Breaking
 
@@ -50,6 +51,15 @@ The breaking changes below make the next release 0.6.0.
   | `with_body_limit(client, n, Fail)`     | `with_body_limit(client, n)`                                           |
   | `with_body_limit(client, n, Truncate)` | `open`, read chunks with `body.next`, keep what you need, `body.close` |
   | `buffered.truncated`                   | remove it; it was `True` only under `Truncate`                         |
+
+  The migration guide has a reader that returns the first bytes of a body and
+  whether it has more.
+
+### New variants
+
+- `error.Reason`: `RequestTimeout`. The timeout of `http_gun.with_timeout` or
+  the default timeout ended the request. Its name is `request_timeout` and its
+  kind is `error.TimedOut`.
 
 ### Changed
 
